@@ -141,10 +141,10 @@ Apps/Demos/LoadVectorTile/
 │   ├── VectorTileStyleUpdateUtils.test.js
 │   ├── VectorTileStyleZoom.test.js
 │   └── VectorTileSymbolBucket.test.js
-└── src_old/                # 旧实验版本备份，仅作对照
+└── legacy/                # 旧实验版本备份，仅作对照
 ```
 
-日常调试入口是 `index.html`。运行时代码统一放在 `src/`，测试统一放在 `test/`；`src_old/` 不参与当前主链路。
+日常调试入口是 `index.html`。运行时代码统一放在 `src/`，测试统一放在 `test/`；`legacy/` 不参与当前主链路。
 
 ## 代码规范与源码迁移约定
 
@@ -157,6 +157,7 @@ Apps/Demos/LoadVectorTile/
 5. 仅导出一个普通函数的文件使用小写开头命名，例如 `createVectorTilePrimitiveBucket.js`、`createVectorTileBenchmark.js`、`decodeVectorTile.js`。如果文件包含一组工具方法，则使用工具类默认导出，而不是保留一组裸函数作为唯一导出形态。
 6. `src` 文件不得使用命名导出。需要被其他文件引用的枚举、错误类型、子类等常量或类型拆分为独立文件默认导出，例如 `VectorTileCoverageState.js`、`TileType.js`、`VectorTileStyleUpdateType.js`、`VectorTileTaskCancelledError.js`、`VectorTileFeatureStateStore.js`、`XYZVectorTileProvider.js`、`WMTSVectorTileProvider.js`、`WMTSGeoVectorTileProvider.js`；宿主文件与外部消费方都直接从该文件导入，不要再通过宿主类的静态成员转发。
 7. 代码结构规范化不得夹带运行逻辑变化。导入、导出、工具函数复用和文档调整完成后，需要运行 `Apps/Demos/LoadVectorTile/test` 下相关单元测试或记录无法运行的原因。
+8. 不得使用空值赋值运算符 `??=`；使用显式 `if` 判断并赋值。根据实际需求选择判断条件：`if (!value)` 会同时匹配 `0`、`false` 和空字符串，仅在这些值也需要重新赋值时使用。
 
 ## 1. 整体架构
 

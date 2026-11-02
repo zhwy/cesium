@@ -49,7 +49,9 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
   }
 
   build(polygons, zoom, tileContext = {}) {
-    this.buildZoom ??= zoom;
+    if (!this.buildZoom && this.buildZoom !== 0) {
+      this.buildZoom = zoom;
+    }
     const started = this._diagnostics?.startTimer?.();
     const { ground, height } = VectorTileBufferPolygonGeometry.getParameters(
       this.styleRule,

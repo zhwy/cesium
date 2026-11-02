@@ -30,7 +30,9 @@ function decodeVectorTileTask(parameters, transferableObjects) {
       if (!layer) {
         continue;
       }
-      layer.bufferPolygons ??= [];
+      if (!layer.bufferPolygons) {
+        layer.bufferPolygons = [];
+      }
       if (
         !layer.bufferPolygons.some(
           (group) =>

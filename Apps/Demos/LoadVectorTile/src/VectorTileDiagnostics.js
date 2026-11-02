@@ -31,7 +31,9 @@ class VectorTileDiagnostics {
     this._frameWork = Object.create(null);
     this._pendingFrameWork = Object.create(null);
     this._lastRenderPass = undefined;
-    this._bufferPolygonBuffers ??= new Map();
+    if (!this._bufferPolygonBuffers) {
+      this._bufferPolygonBuffers = new Map();
+    }
   }
 
   retainBufferPolygonGeometry(group) {
@@ -98,7 +100,10 @@ class VectorTileDiagnostics {
       return;
     }
 
-    const pending = (this._pendingFrameWork[name] ??= { ms: 0, items: 0 });
+    if (!this._pendingFrameWork[name]) {
+      this._pendingFrameWork[name] = { ms: 0, items: 0 };
+    }
+    const pending = this._pendingFrameWork[name];
     pending.ms += milliseconds;
     pending.items += items;
   }
@@ -156,7 +161,10 @@ class VectorTileDiagnostics {
     }
     if (this.enabled) {
       for (const name of Object.keys(this._pendingFrameWork)) {
-        const samples = (this._frameWork[name] ??= []);
+        if (!this._frameWork[name]) {
+          this._frameWork[name] = [];
+        }
+        const samples = this._frameWork[name];
         samples.push(this._pendingFrameWork[name]);
         if (samples.length > MAX_SAMPLES) {
           samples.shift();

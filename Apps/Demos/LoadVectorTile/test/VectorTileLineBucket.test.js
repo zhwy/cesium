@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 
-globalThis.HTMLCanvasElement ??= class HTMLCanvasElement {};
-globalThis.HTMLImageElement ??= class HTMLImageElement {};
-globalThis.ImageBitmap ??= class ImageBitmap {};
-globalThis.OffscreenCanvas ??= class OffscreenCanvas {};
+if (!globalThis.HTMLCanvasElement) {
+  globalThis.HTMLCanvasElement = class HTMLCanvasElement {};
+}
+if (!globalThis.HTMLImageElement) {
+  globalThis.HTMLImageElement = class HTMLImageElement {};
+}
+if (!globalThis.ImageBitmap) {
+  globalThis.ImageBitmap = class ImageBitmap {};
+}
+if (!globalThis.OffscreenCanvas) {
+  globalThis.OffscreenCanvas = class OffscreenCanvas {};
+}
 
 class FakeGroundPolylinePrimitive {
   constructor(options) {
