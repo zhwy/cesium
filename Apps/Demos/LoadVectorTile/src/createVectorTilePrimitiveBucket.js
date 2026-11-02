@@ -3,6 +3,7 @@ import VectorTileGeometryPlacementUtils from "./VectorTileGeometryPlacementUtils
 import VectorTileCircleBucket from "./VectorTileCircleBucket.js";
 import VectorTileFillBucket from "./VectorTileFillBucket.js";
 import VectorTileBufferPolygonBucket from "./VectorTileBufferPolygonBucket.js";
+import VectorTileBufferPolylineBucket from "./VectorTileBufferPolylineBucket.js";
 import VectorTileLineBucket from "./VectorTileLineBucket.js";
 import VectorTileSymbolBucket from "./VectorTileSymbolBucket.js";
 import VectorTilePrimitiveBucket from "./VectorTilePrimitiveBucket.js";
@@ -31,6 +32,7 @@ function createVectorTilePrimitiveBucket(
         lines: packedLayer.lines,
         tileBounds,
         bufferPolygons: packedLayer.bufferPolygons,
+        bufferPolylines: packedLayer.bufferPolylines,
       },
     );
   } else if (styleRule.type === "circle") {
@@ -39,14 +41,15 @@ function createVectorTilePrimitiveBucket(
       zoom,
     );
   } else if (styleRule.type === "line") {
-    bucket = new VectorTileLineBucket(styleRule, options).build(
-      packedLayer.lines,
-      zoom,
-      {
-        polygons: packedLayer.polygons,
-        tileBounds,
-      },
-    );
+    const LineBucket =
+      styleRule.useBufferPrimitive === true
+        ? VectorTileBufferPolylineBucket
+        : VectorTileLineBucket;
+    bucket = new LineBucket(styleRule, options).build(packedLayer.lines, zoom, {
+      polygons: packedLayer.polygons,
+      tileBounds,
+      bufferPolylines: packedLayer.bufferPolylines,
+    });
   } else if (styleRule.type === "symbol") {
     const symbolPlacement =
       VectorTileGeometryPlacementUtils.getStyleRuleSymbolPlacement(styleRule);
@@ -63,6 +66,7 @@ function createVectorTilePrimitiveBucket(
   if (bucket.length > 0) {
     options.diagnostics?.increment("primitiveBuckets");
   }
+
   return bucket;
 }
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Cartesian3 from "../../../../packages/core/Source/Cartesian3.js";
 import VectorTileBufferPolygonGeometry from "../src/VectorTileBufferPolygonGeometry.js";
+import VectorTileBufferPolylineGeometry from "../src/VectorTileBufferPolylineGeometry.js";
 import Matrix4 from "../../../../packages/core/Source/Matrix4.js";
 import BufferPolygon from "../../../../packages/engine/Source/Scene/BufferPolygon.js";
 import BufferPolygonMaterial from "../../../../packages/engine/Source/Scene/BufferPolygonMaterial.js";
@@ -28,6 +29,12 @@ function createBucket(layer, rule, zoom, options) {
         VectorTileBufferPolygonGeometry.getParameters(rule),
       ),
     ];
+  }
+  const requests = VectorTileBufferPolylineGeometry.createRequests([rule]);
+  if (requests.length > 0) {
+    layer.bufferPolylines = requests.map((request) =>
+      VectorTileBufferPolylineGeometry.prepareLayer(layer, request),
+    );
   }
   return createPrimitiveBucket(layer, rule, zoom, options);
 }
@@ -151,8 +158,16 @@ test("工厂只为启用开关的 fill 路由到 Buffer", () => {
   const line = createBucket(layer, createRule({ type: "line" }), 4, {
     featureTable: layer.features,
   });
-  assert.equal(line.constructor.name, "VectorTileLineBucket");
+  assert.equal(line.constructor.name, "VectorTileBufferPolylineBucket");
   line.destroy();
+  const legacyLine = createBucket(
+    layer,
+    createRule({ type: "line", useBufferPrimitive: false }),
+    4,
+    { featureTable: layer.features },
+  );
+  assert.equal(legacyLine.constructor.name, "VectorTileLineBucket");
+  legacyLine.destroy();
 });
 
 test("非贴地面细分、洞索引与实际容量", () => {
@@ -355,7 +370,10 @@ test("紧凑拾取复用现有 registry，销毁注销且保留轮廓", () => {
     pickProperties: ["kind"],
   });
   assert.equal(bucket.length, 2);
-  assert.equal(bucket.primitives[1].constructor.name, "Primitive");
+  assert.equal(
+    bucket.primitives[1].constructor.name,
+    "VectorTileBufferPolylinePrimitive",
+  );
   VectorTilePrimitiveBucket.storeVectorTileBucket(vectorTile, bucket, rule);
   fillBucket(bucket);
   const picked = bucket.primitives[0].collection.get(
@@ -417,10 +435,9 @@ test("实际四叉树 committed 提交调用贴地 hook，隐藏后停止", () =
   bucket.destroy();
 });
 
-test("贴地 outline 工厂和非零高度回退", () => {
+test("贴地 outline 使用 BufferPolyline 及非零高度回退", () => {
   const layer = createLayer();
   const diagnostics = new VectorTileDiagnostics(true);
-  const outlines = [];
   const bucket = createBucket(
     layer,
     createRule({
@@ -432,17 +449,10 @@ test("贴地 outline 工厂和非零高度回退", () => {
       terrain: { clampToGround: true },
     }),
     4,
-    {
-      diagnostics,
-      featureTable: layer.features,
-      createGroundPolylinePrimitive: (instances) => {
-        outlines.push(instances);
-        return { ready: true, isDestroyed: () => false, destroy() {} };
-      },
-    },
+    { diagnostics, featureTable: layer.features },
   );
-  assert.equal(outlines.length, 1);
-  assert.equal(bucket.primitiveRecords[1].role, "fill-outline");
+  assert.equal(bucket.primitiveRecords[1].role, "buffer-fill-outline");
+  assert.equal(bucket.primitives[1]._ground, true);
   bucket.destroy();
   const fallback = createBucket(
     layer,

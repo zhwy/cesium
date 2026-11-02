@@ -24,6 +24,7 @@ import TileType from "./TileType.js";
 import VectorTileStyleUpdateType from "./VectorTileStyleUpdateType.js";
 import VectorTileFeatureStateStore from "./VectorTileFeatureStateStore.js";
 import VectorTileBufferPolygonGeometry from "./VectorTileBufferPolygonGeometry.js";
+import VectorTileBufferPolylineGeometry from "./VectorTileBufferPolylineGeometry.js";
 
 const DEFAULT_OPTIONS = {
   tilingScheme: "WebMercatorTilingScheme",
@@ -201,6 +202,15 @@ class VectorTileLayer {
     return vectorTile?.contentRevision === this._contentRevision;
   }
 
+  _recordBufferPolylinePrepare(decodedTile) {
+    if (decodedTile.bufferPolylinePrepareMs !== undefined) {
+      this._diagnostics?.recordSample?.(
+        "bufferPolylineWorkerPrepare",
+        decodedTile.bufferPolylinePrepareMs,
+      );
+    }
+  }
+
   getCacheStatistics() {
     return this._vectorTileCache.getStatistics(this._contentRevision);
   }
@@ -365,6 +375,10 @@ class VectorTileLayer {
               VectorTileBufferPolygonGeometry.createRequests(
                 getStyleRulesForBuild(styleDocument),
               ),
+            bufferPolylineRequests:
+              VectorTileBufferPolylineGeometry.createRequests(
+                getStyleRulesForBuild(styleDocument),
+              ),
             propertyProjections,
             clipToTile: this._option.clipToTile,
             promoteId: getSourcePromoteId(
@@ -405,6 +419,7 @@ class VectorTileLayer {
               decodedTile.bufferPolygonPrepareMs,
             );
           }
+          this._recordBufferPolylinePrepare(decodedTile);
           this._vectorTileCache.updateSize(
             vectorTile,
             getDecodedTileByteLength(decodedTile),
@@ -960,6 +975,8 @@ class VectorTileLayer {
               styleRules: workerStyleRules,
               bufferPolygonRequests:
                 VectorTileBufferPolygonGeometry.createRequests(styleRules),
+              bufferPolylineRequests:
+                VectorTileBufferPolylineGeometry.createRequests(styleRules),
               propertyProjections,
               clipToTile: this._option.clipToTile,
               promoteId: getSourcePromoteId(
@@ -992,6 +1009,7 @@ class VectorTileLayer {
             decodedTile.bufferPolygonPrepareMs,
           );
         }
+        this._recordBufferPolylinePrepare(decodedTile);
         if (hasUnsupportedWorkerFilter) {
           decodedTile = applyMainThreadStyleFilters(
             decodedTile,
@@ -1525,9 +1543,14 @@ function countDecodedTile(decodedTile) {
 }
 
 function getDecodedTileByteLength(decodedTile) {
-  let byteLength = VectorTileBufferPolygonGeometry.getTransferableBuffers(
-    decodedTile.layers,
-  ).reduce((sum, buffer) => sum + buffer.byteLength, 0);
+  let byteLength = [
+    ...VectorTileBufferPolygonGeometry.getTransferableBuffers(
+      decodedTile.layers,
+    ),
+    ...VectorTileBufferPolylineGeometry.getTransferableBuffers(
+      decodedTile.layers,
+    ),
+  ].reduce((sum, buffer) => sum + buffer.byteLength, 0);
   Object.values(decodedTile.layers).forEach((layer) => {
     byteLength += estimateFeatureTableByteLength(layer.features);
   });

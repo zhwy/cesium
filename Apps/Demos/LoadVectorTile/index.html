@@ -154,7 +154,7 @@
       <pre id="diagnosticsResult">等待数据...</pre>
     </div>
     <details id="bufferValidationPanel" open>
-      <summary>BufferPolygon 对比</summary>
+      <summary>BufferPolygon / BufferPolyline 对比</summary>
       <label
         >测试图层
         <select id="bufferTestLayer"></select
@@ -163,7 +163,7 @@
         <input id="useBufferPrimitive" type="checkbox" />使用 BufferPrimitive
       </label>
       <button id="compareBufferPolygons" type="button">
-        对比原有面 / Buffer 面
+        对比原有图元 / Buffer 图元
       </button>
       <p id="bufferValidationStatus" role="status">在有效视野内运行对比。</p>
       <pre id="bufferValidationResult"></pre>
@@ -213,6 +213,8 @@
         vrButton: false,
         animation: false,
         scene3DOnly: true,
+        useBrowserRecommendedResolution: false,
+        terrainProvider: await Cesium.createWorldTerrainAsync(),
       });
       viewer.scene.debugShowFramesPerSecond = true;
       window._viewer = viewer;
@@ -510,8 +512,8 @@
               minzoom: 12,
               paint: {
                 "fill-color": fillStateColor("#00ffff22"),
-                // "fill-outline-color": lineStateColor("#00ffff"),
-                // "fill-outline-width": 2,
+                "fill-outline-color": lineStateColor("#00ffff"),
+                "fill-outline-width": 2,
               },
               terrain: {
                 clampToGround: true,
@@ -802,7 +804,9 @@
       const bufferTestLayer = document.getElementById("bufferTestLayer");
       for (const layer of manager
         .getStyle()
-        .layers.filter((layer) => layer.type === "fill")) {
+        .layers.filter(
+          (layer) => layer.type === "fill" || layer.type === "line",
+        )) {
         const option = document.createElement("option");
         option.value = layer.id;
         option.textContent = layer.id;
@@ -849,7 +853,7 @@
             await window._vectorTileBenchmark.compareBufferPolygons(
               [bufferTestLayer.value],
               "current",
-              { fillColor: "#3388ff80" },
+              { fillColor: "#3388ff80", lineColor: "#ffcc00ff" },
             );
           window._bufferPolygonComparison = result;
           bufferStatus.textContent = result.comparable
@@ -861,8 +865,9 @@
             `稳定帧平均耗时（ms） ${result.primitives.steady.frameCpu.averageMs.toFixed(2)}       ${result.buffer.steady.frameCpu.averageMs.toFixed(2)}`,
             `平均绘制命令数       ${result.primitives.steady.averageCommands.toFixed(1)}       ${result.buffer.steady.averageCommands.toFixed(1)}`,
             `加载瓦片数           ${result.primitives.backend.tileLevels.tiles}       ${result.buffer.backend.tileLevels.tiles}`,
-            `p95       ${result.primitives.steady.frameCpu.p95.toFixed(2)}       ${result.buffer.steady.frameCpu.p95.toFixed(2)}`,
+            `p95       ${result.primitives.steady.frameCpu.p95Ms.toFixed(2)}       ${result.buffer.steady.frameCpu.p95Ms.toFixed(2)}`,
             `Buffer 面数 / 提交数：${result.buffer.buffer.polygons} / ${result.buffer.buffer.submissions}`,
+            `Buffer 线片段（线 / 轮廓）/ 提交数：${result.buffer.buffer.polyline.createdLine} / ${result.buffer.buffer.polyline.createdOutline} / ${result.buffer.buffer.polyline.submissions}`,
           ].join("\n");
         } catch (error) {
           bufferStatus.textContent = `对比失败：${error.message}`;

@@ -171,7 +171,7 @@ VectorTilePrimitiveBucket.prototype.isPrimitiveVisible = function (primitive) {
     (candidate) => candidate.primitive === primitive,
   );
   return !(
-    record?.role === "fill-outline" &&
+    isOutlineRole(record?.role) &&
     !Object.prototype.hasOwnProperty.call(
       this.styleRule.paint ?? {},
       "fill-outline-color",
@@ -190,7 +190,7 @@ VectorTilePrimitiveBucket.prototype.getStyleUpdateFallback = function (
       styleRule.paint ?? {},
       "fill-outline-color",
     ) &&
-    !this.primitiveRecords.some((record) => record.role === "fill-outline")
+    !this.primitiveRecords.some((record) => isOutlineRole(record.role))
   ) {
     return VectorTileBucketFallbackReason.MISSING_BUCKET;
   }
@@ -671,6 +671,10 @@ function hasTranslucentRecordColor(
 
 function doesPlanChangeProperty(plan, path) {
   return !plan?.changedPaths || plan.changedPaths.includes(path);
+}
+
+function isOutlineRole(role) {
+  return role === "fill-outline" || role === "buffer-fill-outline";
 }
 
 export default VectorTilePrimitiveBucket;

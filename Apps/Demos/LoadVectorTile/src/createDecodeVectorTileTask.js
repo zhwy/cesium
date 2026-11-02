@@ -1,6 +1,8 @@
 import createTaskProcessorWorker from "../../../../packages/engine/Source/Workers/createTaskProcessorWorker.js";
 import decodeVectorTile from "./decodeVectorTile.js";
 import VectorTileBufferPolygonGeometry from "./VectorTileBufferPolygonGeometry.js";
+import VectorTileBufferPolylineGeometry from "./VectorTileBufferPolylineGeometry.js";
+import VectorTileGeometryUtils from "./VectorTileGeometryUtils.js";
 
 function decodeVectorTileTask(parameters, transferableObjects) {
   const {
@@ -12,6 +14,7 @@ function decodeVectorTileTask(parameters, transferableObjects) {
     styleRules,
     promoteId,
     bufferPolygonRequests = [],
+    bufferPolylineRequests = [],
   } = parameters;
 
   const result = decodeVectorTile(
@@ -23,6 +26,7 @@ function decodeVectorTileTask(parameters, transferableObjects) {
     styleRules,
     promoteId,
   );
+
   if (bufferPolygonRequests.length > 0) {
     const started = performance.now();
     for (const request of bufferPolygonRequests) {
@@ -46,9 +50,42 @@ function decodeVectorTileTask(parameters, transferableObjects) {
     }
     result.bufferPolygonPrepareMs = performance.now() - started;
   }
+
+  if (bufferPolylineRequests.length > 0) {
+    const started = performance.now();
+    const tileBounds = clipToTile
+      ? VectorTileGeometryUtils.getWebMercatorTileBounds(tile)
+      : undefined;
+    for (const request of bufferPolylineRequests) {
+      const layer = result.layers[request.sourceLayer];
+      if (!layer) {
+        continue;
+      }
+      if (!layer.bufferPolylines) {
+        layer.bufferPolylines = [];
+      }
+      if (
+        !layer.bufferPolylines.some((group) =>
+          VectorTileBufferPolylineGeometry.isMatchingGroup(group, request),
+        )
+      ) {
+        layer.bufferPolylines.push(
+          VectorTileBufferPolylineGeometry.prepareLayer(
+            layer,
+            request,
+            tileBounds,
+          ),
+        );
+      }
+    }
+    result.bufferPolylinePrepareMs = performance.now() - started;
+  }
+
   transferableObjects.push(
     ...VectorTileBufferPolygonGeometry.getTransferableBuffers(result.layers),
+    ...VectorTileBufferPolylineGeometry.getTransferableBuffers(result.layers),
   );
+
   return result;
 }
 

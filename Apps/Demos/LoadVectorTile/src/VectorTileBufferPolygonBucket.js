@@ -7,39 +7,18 @@ import VectorTileFillBucket from "./VectorTileFillBucket.js";
 import VectorTileBucketUtils from "./VectorTileBucketUtils.js";
 import VectorTileBucketFallbackReason from "./VectorTileBucketFallbackReason.js";
 import VectorTileBufferPolygonPrimitive from "./VectorTileBufferPolygonPrimitive.js";
+import VectorTileBufferPolylineGeometry from "./VectorTileBufferPolylineGeometry.js";
+import VectorTileBufferPolylinePrimitive from "./VectorTileBufferPolylinePrimitive.js";
 
 const FALLBACK_FILL_COLOR = "#ff000077";
+const FALLBACK_OUTLINE_COLOR = "#ffffffff";
+const DEFAULT_OUTLINE_WIDTH = 1;
+const BUFFER_ROLE_ALIASES = {
+  "buffer-fill": "fill",
+  "buffer-fill-outline": "fill-outline",
+};
 
-function createOutline() {
-  return {
-    positions: [],
-    ringOffsets: [0],
-    polygonOffsets: [0],
-    featureIndices: [],
-    metadata: [],
-  };
-}
-
-/** 把第 i 个面的所有环追加为旧轮廓工具需要的闭合环。 */
-function appendOutline(outline, group, i, featureIndex, feature) {
-  for (let r = group.polygonOffsets[i]; r < group.polygonOffsets[i + 1]; r++) {
-    const start = group.ringOffsets[r] * 2;
-    const end = group.ringOffsets[r + 1] * 2;
-    for (let j = start; j < end; j++) {
-      outline.positions.push(group.ringPositions[j]);
-    }
-    outline.positions.push(
-      group.ringPositions[start],
-      group.ringPositions[start + 1],
-    );
-    outline.ringOffsets.push(outline.positions.length / 2);
-  }
-  outline.polygonOffsets.push(outline.ringOffsets.length - 1);
-  outline.featureIndices.push(featureIndex);
-  outline.metadata.push(feature);
-}
-
-/** 独立的 Buffer 面桶；继承旧桶仅复用轮廓和公共生命周期，不修改旧实现。 */
+/** 独立的 Buffer 面桶；fill 用 BufferPolygon，已配置的 outline 用 BufferPolyline。 */
 class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
   constructor(styleRule, options = {}) {
     super(styleRule, options);
@@ -72,13 +51,8 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
     if (selection.indices.length > 0) {
       this._addFillPrimitive(group, selection, ground);
     }
-    if (selection.outline) {
-      this._addOutlinePrimitive(
-        selection.outline,
-        zoom,
-        ground,
-        tileContext.tileBounds,
-      );
+    if (this._hasOutline()) {
+      this._addOutlinePrimitive(tileContext.bufferPolylines, zoom);
     }
 
     const buildMs = this._diagnostics?.recordDuration?.(
@@ -89,18 +63,20 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
     return this;
   }
 
-  /** 按样式筛出要素，同时统计集合容量并（需要时）收集轮廓。 */
-  _selectFeatures(group, zoom, ground) {
-    const hasOutline = Object.prototype.hasOwnProperty.call(
+  _hasOutline() {
+    return Object.prototype.hasOwnProperty.call(
       this.styleRule.paint ?? {},
       "fill-outline-color",
     );
+  }
+
+  /** 按样式筛出要素，同时统计集合容量。 */
+  _selectFeatures(group, zoom, ground) {
     const selection = {
       indices: [],
       vertexCount: 0,
       holeCount: 0,
       triangleCount: 0,
-      outline: hasOutline ? createOutline() : undefined,
     };
     for (let i = 0; i < group.featureIndices.length; i++) {
       const featureIndex = group.featureIndices[i];
@@ -123,9 +99,6 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
       if (!ground) {
         selection.triangleCount +=
           (group.triangleOffsets[i + 1] - group.triangleOffsets[i]) / 3;
-      }
-      if (selection.outline) {
-        appendOutline(selection.outline, group, i, featureIndex, feature);
       }
     }
     return selection;
@@ -164,44 +137,54 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
     this._diagnostics?.increment("createdPrimitives");
   }
 
-  _addOutlinePrimitive(outline, zoom, ground, tileBounds) {
+  _addOutlinePrimitive(groups, zoom) {
     const started = this._diagnostics?.startTimer?.();
-    const result = this._createFillOutlineGeometryInstances(
-      outline,
-      zoom,
-      ground,
-      tileBounds,
+    const request = {
+      source: "outline",
+      ...VectorTileBufferPolylineGeometry.getParameters(this.styleRule),
+    };
+    const group = groups?.find((prepared) =>
+      VectorTileBufferPolylineGeometry.isMatchingGroup(prepared, request),
     );
-    if (result.instances.length > 0) {
-      const options = {
-        allowPicking: this._allowPicking,
-        diagnostics: this._diagnostics,
-      };
-      this.addPrimitive(
-        ground
-          ? VectorTileBucketUtils.createGroundPolylinePrimitive(
-              result.instances,
-              {
-                ...options,
-                createGroundPolylinePrimitive:
-                  this._createGroundPolylinePrimitive,
-              },
-            )
-          : VectorTileBucketUtils.createPrimitive(
-              result.instances,
-              "line",
-              {},
-              {
-                ...options,
-                asynchronous: this._asynchronous,
-                shadows: this._shadows,
-              },
-            ),
-        "fill-outline",
-        result.featureIndices,
+    if (!group) {
+      throw new Error(
+        `BufferPolygon 图层 ${this.id} 缺少 Worker 轮廓准备结果。`,
       );
     }
+    const selection = VectorTileBufferPolylinePrimitive.select(group, {
+      featureTable: this._featureTable,
+      styleRule: this.styleRule,
+      zoom,
+      widthProperty: "fill-outline-width",
+      defaultWidth: DEFAULT_OUTLINE_WIDTH,
+    });
+    if (selection.indices.length > 0) {
+      const { primitive, featureIndices } =
+        VectorTileBufferPolylinePrimitive.create(group, selection, {
+          scene: this._scene,
+          diagnostics: this._diagnostics,
+          budget: this._budget,
+          allowPicking: this._allowPicking,
+          isCurrent: this._isCurrent,
+          role: "outline",
+          getColor: (featureIndex) => this._evaluateOutlineColor(featureIndex),
+        });
+      this.addPrimitive(primitive, "buffer-fill-outline", featureIndices);
+      this._diagnostics?.increment("bufferPolylineBuckets");
+      this._diagnostics?.increment("createdPrimitives");
+    }
     this._diagnostics?.recordDuration?.("bufferPolygonOutline", started);
+  }
+
+  _evaluateOutlineColor(featureIndex) {
+    const feature = this._featureTable[featureIndex];
+    return VectorTileBucketUtils.evaluateColorStyleValue(
+      this.styleRule.paint?.["fill-outline-color"],
+      feature,
+      this.buildZoom,
+      FALLBACK_OUTLINE_COLOR,
+      { state: this._getFeatureStateForFeature(feature) },
+    );
   }
 
   _evaluateFillColor(featureIndex) {
@@ -216,29 +199,43 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
   }
 
   getStyleUpdateFallback(styleRule, plan) {
-    if (
-      (!plan?.changedPaths || plan.changedPaths.includes("paint.fill-color")) &&
-      !this.hasResidentStyleDependencies(styleRule.paint?.["fill-color"])
-    ) {
-      return VectorTileBucketFallbackReason.MISSING_PROPERTIES;
+    for (const property of ["fill-color", "fill-outline-color"]) {
+      if (
+        (!plan?.changedPaths ||
+          plan.changedPaths.includes(`paint.${property}`)) &&
+        !this.hasResidentStyleDependencies(styleRule.paint?.[property])
+      ) {
+        return VectorTileBucketFallbackReason.MISSING_PROPERTIES;
+      }
     }
     return super.getStyleUpdateFallback(styleRule, plan);
   }
 
   applyStyle(styleRule, styleRevision, plan) {
     const result = super.applyStyle(styleRule, styleRevision, plan);
-    if (
-      !result.fallbackReason &&
-      (!plan?.changedPaths || plan.changedPaths.includes("paint.fill-color"))
-    ) {
+    if (result.fallbackReason) {
+      return result;
+    }
+    const updates = [
+      ["buffer-fill", "paint.fill-color", (i) => this._evaluateFillColor(i)],
+      [
+        "buffer-fill-outline",
+        "paint.fill-outline-color",
+        (i) => this._evaluateOutlineColor(i),
+      ],
+    ];
+    for (const [role, path, evaluate] of updates) {
+      if (plan?.changedPaths && !plan.changedPaths.includes(path)) {
+        continue;
+      }
       for (const record of this.primitiveRecords) {
-        if (record.role !== "buffer-fill") {
+        if (record.role !== role) {
           continue;
         }
         record.instanceFeatureIndices.forEach((featureIndex, index) => {
           const updated = record.primitive.setColor(
             index,
-            this._evaluateFillColor(featureIndex),
+            evaluate(featureIndex),
           );
           result.instanceUpdates += updated ? 1 : 0;
         });
@@ -248,13 +245,15 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
   }
 
   _indexFeatureStateBindings(record) {
-    super._indexFeatureStateBindings(
-      record.role === "buffer-fill" ? { ...record, role: "fill" } : record,
-    );
+    const role = BUFFER_ROLE_ALIASES[record.role];
+    super._indexFeatureStateBindings(role ? { ...record, role } : record);
   }
 
   _applyFeatureStateBinding(binding) {
-    if (!(binding.primitive instanceof VectorTileBufferPolygonPrimitive)) {
+    if (!(
+      binding.primitive instanceof VectorTileBufferPolygonPrimitive ||
+      binding.primitive instanceof VectorTileBufferPolylinePrimitive
+    )) {
       return super._applyFeatureStateBinding(binding);
     }
     const feature = this._featureTable[binding.featureIndex];

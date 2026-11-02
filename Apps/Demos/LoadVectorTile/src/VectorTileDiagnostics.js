@@ -20,6 +20,10 @@ class VectorTileDiagnostics {
       "residentBufferPolygonBytes",
       "pendingBufferPolygons",
       "bufferPolygonPreparedBytes",
+      "residentBufferPolylines",
+      "residentBufferPolylineBytes",
+      "pendingBufferPolylines",
+      "bufferPolylinePreparedBytes",
     ]) {
       if (this._gauges?.[name] !== undefined) {
         bufferGauges[name] = this._gauges[name];
@@ -37,6 +41,22 @@ class VectorTileDiagnostics {
   }
 
   retainBufferPolygonGeometry(group) {
+    this._retainGeometryBuffers(group, "bufferPolygonPreparedBytes");
+  }
+
+  releaseBufferPolygonGeometry(group) {
+    this._releaseGeometryBuffers(group, "bufferPolygonPreparedBytes");
+  }
+
+  retainBufferPolylineGeometry(group) {
+    this._retainGeometryBuffers(group, "bufferPolylinePreparedBytes");
+  }
+
+  releaseBufferPolylineGeometry(group) {
+    this._releaseGeometryBuffers(group, "bufferPolylinePreparedBytes");
+  }
+
+  _retainGeometryBuffers(group, gauge) {
     const buffers = new Set(
       Object.values(group)
         .filter(ArrayBuffer.isView)
@@ -45,13 +65,13 @@ class VectorTileDiagnostics {
     for (const buffer of buffers) {
       const count = this._bufferPolygonBuffers.get(buffer) ?? 0;
       if (count === 0) {
-        this.addGauge("bufferPolygonPreparedBytes", buffer.byteLength);
+        this.addGauge(gauge, buffer.byteLength);
       }
       this._bufferPolygonBuffers.set(buffer, count + 1);
     }
   }
 
-  releaseBufferPolygonGeometry(group) {
+  _releaseGeometryBuffers(group, gauge) {
     const buffers = new Set(
       Object.values(group)
         .filter(ArrayBuffer.isView)
@@ -60,7 +80,7 @@ class VectorTileDiagnostics {
     for (const buffer of buffers) {
       const count = this._bufferPolygonBuffers.get(buffer);
       if (count === 1) {
-        this.addGauge("bufferPolygonPreparedBytes", -buffer.byteLength);
+        this.addGauge(gauge, -buffer.byteLength);
         this._bufferPolygonBuffers.delete(buffer);
       } else if (count > 1) {
         this._bufferPolygonBuffers.set(buffer, count - 1);

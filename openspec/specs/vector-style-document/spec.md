@@ -453,19 +453,24 @@ The vector tile style system SHALL use normalized style documents as the source 
 - **WHEN** 任意图层显式配置字符串、数字、null、数组或对象作为 useBufferPrimitive
 - **THEN** 系统拒绝该文档并指明对应图层字段，不按真值隐式启用
 
-### Requirement: Buffer 开关仅路由本期支持的 fill 图层
+### Requirement: Buffer 开关路由支持的 fill 和 line 图层
 
-系统 SHALL 仅在 `type === "fill"` 且 `useBufferPrimitive === true` 时选择新的 BufferPolygon bucket。显式 false 或省略时 MUST 继续选择原有 fill bucket。line/circle/symbol 本期 SHALL 保持原有渲染，即使配置为 true；该支持范围 MUST 在样式文档中说明。source.renderBackend SHALL 保留现有 instances/packed 语义。
+系统 SHALL 在 `type === "fill"` 或 `type === "line"` 且 `useBufferPrimitive === true` 时选择对应 Buffer bucket：fill 使用 BufferPolygon，其已配置 outline 使用 BufferPolyline；line 使用独立 BufferPolyline bucket。显式 false 或省略时 MUST 继续选择原有 fill/line bucket。circle/symbol SHALL 保持原有渲染，即使配置为 true；该支持范围 MUST 在样式文档中说明。source.renderBackend SHALL 保留现有 instances/packed 语义，已启用 Buffer 的 fill/line SHALL 优先按图层开关路由。
 
 #### Scenario: 同源新旧 fill 并存
 
 - **WHEN** 同 source 的两个 fill 图层分别配置 true 和 false
-- **THEN** 前者构建新 BufferPolygon bucket，后者构建原有 fill bucket，双方不改变对方配置
+- **THEN** 前者构建 BufferPolygon bucket 并以 BufferPolyline 绘制已配置轮廓，后者构建原有 fill bucket，双方不改变对方配置
 
-#### Scenario: 非 fill 配置为 true
+#### Scenario: line 配置为 true
 
-- **WHEN** line、circle 或 symbol 图层配置 useBufferPrimitive 为 true
-- **THEN** 字段被保留但仍构建该类型原有 bucket，不尝试创建 BufferPolygon
+- **WHEN** line 图层配置 useBufferPrimitive 为 true
+- **THEN** 系统构建独立 BufferPolyline bucket，保留原有线及 Polygon 环边界的绘制能力
+
+#### Scenario: 其他图层配置为 true
+
+- **WHEN** circle 或 symbol 图层配置 useBufferPrimitive 为 true
+- **THEN** 字段被保留但仍构建该类型原有 bucket，不创建 Buffer 线面集合
 
 ### Requirement: 开关变化沿用结构样式重建
 
@@ -473,8 +478,8 @@ The vector tile style system SHALL use normalized style documents as the source 
 
 #### Scenario: 运行时启用和关闭
 
-- **WHEN** 通过 setLayerStyle 将已有 fill 的 useBufferPrimitive 从 false 改为 true，之后改回 false
-- **THEN** 两次更新分别按现有结构重建流程选择 Buffer 和原有 bucket，清理被替换资源并保持原有请求、解码、缓存和调度接口
+- **WHEN** 通过 setLayerStyle 将已有 fill 或 line 的 useBufferPrimitive 从 false 改为 true，之后改回 false
+- **THEN** 两次更新分别按现有结构重建流程选择对应 Buffer 和原有 bucket，fill 的已配置轮廓随填充后端一起切换，清理被替换资源并保持原有请求、解码、缓存和调度接口
 
 #### Scenario: 默认值变化不造成重建
 

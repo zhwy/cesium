@@ -1,5 +1,6 @@
 import VectorTileStyleExpressionUtils from "./VectorTileStyleExpressionUtils.js";
 import VectorTileBufferPolygonGeometry from "./VectorTileBufferPolygonGeometry.js";
+import VectorTileBufferPolylineGeometry from "./VectorTileBufferPolylineGeometry.js";
 
 const SYMBOL_PLACEMENT_POINT = "point";
 const SYMBOL_PLACEMENT_POLYGON_CENTER = "polygon-center";
@@ -79,6 +80,15 @@ class VectorTileGeometryPlacementUtils {
         ? {
             bufferPolygons: VectorTileBufferPolygonGeometry.filterGroups(
               packedLayer.bufferPolygons,
+              lines,
+              polygons,
+            ),
+          }
+        : {}),
+      ...(packedLayer.bufferPolylines
+        ? {
+            bufferPolylines: VectorTileBufferPolylineGeometry.filterGroups(
+              packedLayer.bufferPolylines,
               lines,
               polygons,
             ),
@@ -213,7 +223,7 @@ function filterLines(packedLayer, styleRules, zoom) {
   const positions = [];
   const offsets = [0];
   const featureIndices = [];
-  const sourceGeometryIndices = packedLayer.bufferPolygons ? [] : undefined;
+  const sourceGeometryIndices = hasBufferGeometry(packedLayer) ? [] : undefined;
   for (let i = 0; i + 1 < lines.offsets.length; ++i) {
     const featureIndex = lines.featureIndices[i];
     if (
@@ -255,7 +265,7 @@ function filterPolygons(packedLayer, styleRules, zoom) {
   const ringOffsets = [0];
   const polygonOffsets = [0];
   const featureIndices = [];
-  const sourceGeometryIndices = packedLayer.bufferPolygons ? [] : undefined;
+  const sourceGeometryIndices = hasBufferGeometry(packedLayer) ? [] : undefined;
   for (let i = 0; i + 1 < polygons.polygonOffsets.length; ++i) {
     const featureIndex = polygons.featureIndices[i];
     if (
@@ -326,7 +336,18 @@ function compactPackedLayerFeatures(packedLayer) {
           ),
         }
       : {}),
+    ...(packedLayer.bufferPolylines
+      ? {
+          bufferPolylines: packedLayer.bufferPolylines.map((group) =>
+            remapGeometryFeatureIndices(group, remap),
+          ),
+        }
+      : {}),
   };
+}
+
+function hasBufferGeometry(packedLayer) {
+  return Boolean(packedLayer.bufferPolygons || packedLayer.bufferPolylines);
 }
 
 function remapGeometryFeatureIndices(geometry, remap) {

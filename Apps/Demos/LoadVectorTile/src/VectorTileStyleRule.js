@@ -17,7 +17,7 @@ import CommonUtils from "./CommonUtils.js";
  * @param {object} [layer.paint] 绘制样式。
  * @param {object} [layer.terrain] 地形相关配置。
  * @param {boolean} [layer.visibility=true] 是否可见。
- * @param {boolean} [layer.useBufferPrimitive=false] fill 图层是否使用 BufferPolygon。
+ * @param {boolean} [layer.useBufferPrimitive=false] fill/line 图层是否使用 Buffer 后端（fill 用 BufferPolygon，fill 轮廓与 line 用 BufferPolyline）；circle/symbol 忽略该字段。
  * @param {object} [layer.metadata] 自定义元数据。
  */
 class VectorTileStyleRule {

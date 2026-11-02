@@ -49,9 +49,9 @@
 
 `source` 决定从哪个数据源取瓦片，`sourceLayer` 决定从瓦片里读哪一层要素，`id` 决定当前样式图层本身的身份。
 
-### 按图层启用 BufferPolygon
+### 按图层启用 BufferPolygon / BufferPolyline
 
-在 `layers[]` 每项的顶层配置 `useBufferPrimitive: true`，对应 `fill` 使用独立的 BufferPolygon bucket，直接消费现有 Worker 解码结果。省略或设为 `false` 时继续使用原有 bucket。字段只接受 boolean；本期 line/circle/symbol 即使设为 true 也继续原有路径。source 的 `renderBackend: "instances" | "packed"` 仍只控制原有线渲染。
+在 `layers[]` 每项的顶层配置 `useBufferPrimitive: true`，对应 `fill` 使用独立的 BufferPolygon bucket，直接消费现有 Worker 解码结果。省略或设为 `false` 时继续使用原有 bucket。`line` 使用独立的 BufferPolyline bucket，绘制 LineString 以及成面线（Polygon 外环和洞）；启用 Buffer 的 `fill` 的已配置轮廓也随同开关改用 BufferPolyline。字段只接受 boolean；circle/symbol 即使设为 true 也继续原有路径。source 的 `renderBackend: "instances" | "packed"` 仍只控制原有线渲染。
 
 ```js
 {
@@ -68,7 +68,7 @@
 
 `maxzoom` 不含上界。Demo 的该 source 最低级别为 5，因此此示例将 maxzoom 设为 6；原值 5 与 source 层级没有可建桶交集。
 
-Buffer 面同时支持非贴地和贴地；`clampToGround: true` 加非零 `heightOffset` 继续按现有非贴地高度偏移规则处理。轮廓保留 `fill-outline-color/width`，首期仍由线 Primitive/GroundPolylinePrimitive 绘制。`setLayerStyle()` 切换开关属于结构变化，会沿用 source 重建；颜色、显隐和 feature-state 更新继续使用原地更新和必要的 bucket 回退流程。
+Buffer 面同时支持非贴地和贴地；`clampToGround: true` 加非零 `heightOffset` 继续按现有非贴地高度偏移规则处理。轮廓保留 `fill-outline-color/width`（默认宽度 1），由 BufferPolyline 绘制，线宽映射到材质 `width`；独立线使用 `line-color`、`line-width`（默认 2）。线宽非有限时回退默认值，宽度不为正的要素被跳过。线宽、`arcType`、`heightOffset` 和开关变化沿用结构重建，颜色、显隐和 feature-state 原地更新。`setLayerStyle()` 切换开关属于结构变化，会沿用 source 重建；颜色、显隐和 feature-state 更新继续使用原地更新和必要的 bucket 回退流程。
 
 普通 Buffer 面着色器会丢弃近乎透明片元，不能依靠全透明面直接命中鼠标来触发 hover。可通过 feature-state API 设置状态后观察显色，使用可见填充/轮廓验证拾取；完全透明面的拾取结果与可见性需要分别确认。关闭开关或移除该字段即可经原有重建流程返回旧面路径。
 

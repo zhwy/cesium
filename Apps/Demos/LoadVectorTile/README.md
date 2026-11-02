@@ -2,7 +2,7 @@
 
 本目录是一套基于 Cesium 四叉树调度的实验性 MVT/PBF 矢量瓦片加载框架。它不使用 `ImageryProvider` 把矢量绘制到 Canvas，而是将 MVT 几何转换为 Cesium `Primitive`，直接参与场景渲染、裁剪和拾取。
 
-fill 图层可通过顶层 `useBufferPrimitive: true` 选择直接构建的 BufferPolygon 后端，支持非贴地和贴地；旧 bucket、数据加载与瓦片调度继续保留。字段默认 false，首期只支持 fill，轮廓仍使用线图元。完整配置与透明拾取限制见 [STYLE.md](./STYLE.md#按图层启用-bufferpolygon)。
+fill 图层可通过顶层 `useBufferPrimitive: true` 选择直接构建的 BufferPolygon 后端，支持非贴地和贴地；旧 bucket、数据加载与瓦片调度继续保留。字段默认 false，支持 fill 与 line：line 使用独立的 BufferPolyline 后端，启用 Buffer 的 fill 的已配置轮廓随开关切换到 BufferPolyline；circle/symbol 不变。完整配置与透明拾取限制见 [STYLE.md](./STYLE.md#按图层启用-bufferpolygon)。
 
 启动演示前，在仓库根目录构建解码 Worker：
 
@@ -26,7 +26,7 @@ Buffer 面的环清理、坐标转换及非贴地投影、剖分、椭球细分�
 
 诊断与 benchmark 中，`workerPrepare` 是 Worker 内数值准备时长，`add` 是主线程填充的实际 CPU 片段，`ready` 是适配对象创建至可提交的墙钟时长；`workerDecodeRoundTrip` 还包含排队、模块加载和传输。`pending` 和 `preparedBytes` 分别统计未填充面及共享准备缓冲字节，可能包含尚未被选中预热的缓存祖先桶。分析性能时同时查看 load/steady 的 frameInterval、longTasks、总加载时间及工作量，不以同步 build 时间代替掉帧测量。
 
-`index.html` 右上角提供“BufferPolygon 对比”面板，可选择 fill 测试图层并切换其是否使用 BufferPrimitive，并在当前视野对比加载时间、稳定帧耗时、绘制命令数和瓦片数。对比使用可见测试色并清空内存 PBF 缓存，结束后恢复原配置；完整结果保存在 `window._bufferPolygonComparison`。
+`index.html` 右上角提供“BufferPolygon / BufferPolyline 对比”面板，可选择 fill 或 line 测试图层并切换其是否使用 BufferPrimitive，并在当前视野对比加载时间、稳定帧耗时、绘制命令数和瓦片数。对比使用可见测试色并清空内存 PBF 缓存，结束后恢复原配置；线/轮廓指标位于结果的 `buffer.polyline`（提交数为逐帧累计，不是 GPU draw call）；完整结果保存在 `window._bufferPolygonComparison`。
 
 可在浏览器控制台进行同一调度链的面后端对比：
 
@@ -43,7 +43,7 @@ await window._vectorTileBenchmark.compareBufferPolygons(
 新后端的针对性测试：
 
 ```sh
-node --test Apps/Demos/LoadVectorTile/test/VectorTileBufferPolygonPreparation.test.js Apps/Demos/LoadVectorTile/test/VectorTileBufferPolygonBucket.test.js Apps/Demos/LoadVectorTile/test/VectorTileBufferPolygonBenchmark.test.js
+node --test Apps/Demos/LoadVectorTile/test/VectorTileBufferPolygonPreparation.test.js Apps/Demos/LoadVectorTile/test/VectorTileBufferPolygonBucket.test.js Apps/Demos/LoadVectorTile/test/VectorTileBufferPolygonBenchmark.test.js Apps/Demos/LoadVectorTile/test/VectorTileBufferPolylineGeometry.test.js
 ```
 
 当前框架包含：

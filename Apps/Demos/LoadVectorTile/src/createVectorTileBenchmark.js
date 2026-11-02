@@ -541,6 +541,30 @@ async function runPanScenario(
   };
 }
 
+/** 线/轮廓指标；提交计数为逐帧累计，不是 GPU draw call。 */
+function createPolylineStatistics(snapshot) {
+  const counters = snapshot.counters;
+  const gauges = snapshot.gauges;
+  return {
+    buckets: counters.bufferPolylineBuckets ?? 0,
+    resident: gauges.residentBufferPolylines ?? 0,
+    created: counters.createdBufferPolylines ?? 0,
+    createdLine: counters["createdBufferPolylines:line"] ?? 0,
+    createdOutline: counters["createdBufferPolylines:outline"] ?? 0,
+    submissions: counters.bufferPolylineSubmissions ?? 0,
+    submissionsLine: counters["bufferPolylineSubmissions:line"] ?? 0,
+    submissionsOutline: counters["bufferPolylineSubmissions:outline"] ?? 0,
+    pending: gauges.pendingBufferPolylines ?? 0,
+    collectionBytes: gauges.residentBufferPolylineBytes ?? 0,
+    preparedBytes: gauges.bufferPolylinePreparedBytes ?? 0,
+    workerPrepare: snapshot.durations.bufferPolylineWorkerPrepare,
+    build: snapshot.durations.bufferPolylineBuild,
+    add: snapshot.durations.bufferPolylineAdd,
+    ready: snapshot.durations.bufferPolylineReady,
+    firstUpdate: snapshot.durations.bufferPolylineFirstUpdate,
+  };
+}
+
 function ratio(value, baseline) {
   return baseline > 0 && value !== undefined ? value / baseline : undefined;
 }
@@ -549,7 +573,7 @@ function createVectorTileBenchmark(viewer, manager) {
   return {
     scenarios: [...Object.keys(scenarios), "current"],
 
-    /** 在同一调度链上比较指定 fill 图层；关闭 outline 可单独观察填充成本。 */
+    /** 在同一调度链上比较指定 fill/line 图层；fill 的比较包含已配置的 outline。 */
     async compareBufferPolygons(
       layerIds,
       scenarioName = "current",
@@ -564,9 +588,11 @@ function createVectorTileBenchmark(viewer, manager) {
       if (
         selected.length !== ids.size ||
         selected.length === 0 ||
-        selected.some((layer) => layer.type !== "fill")
+        selected.some((layer) => layer.type !== "fill" && layer.type !== "line")
       ) {
-        throw new Error("layerIds 必须是已存在且非空的 fill 图层 id 数组。");
+        throw new Error(
+          "layerIds 必须是已存在且非空的 fill 或 line 图层 id 数组。",
+        );
       }
       const cameraView = resolveCameraView(viewer, scenarioName);
       const runOptions = {
@@ -592,8 +618,11 @@ function createVectorTileBenchmark(viewer, manager) {
                       useBufferPrimitive: enabled,
                       paint: {
                         ...layer.paint,
-                        ...(options.fillColor
+                        ...(options.fillColor && layer.type === "fill"
                           ? { "fill-color": options.fillColor }
+                          : {}),
+                        ...(options.lineColor && layer.type === "line"
+                          ? { "line-color": options.lineColor }
                           : {}),
                       },
                       terrain: {
@@ -645,6 +674,7 @@ function createVectorTileBenchmark(viewer, manager) {
               add: snapshot.frameWork?.bufferPolygonAdd,
               firstUpdate: snapshot.frameWork?.bufferPolygonFirstUpdate,
             },
+            polyline: createPolylineStatistics(snapshot),
           };
           results[enabled ? "buffer" : "primitives"] = result;
         }
@@ -660,8 +690,10 @@ function createVectorTileBenchmark(viewer, manager) {
             !workload.mismatch &&
             results.primitives.settled &&
             results.buffer.settled &&
-            results.buffer.buffer.polygons > 0 &&
-            results.buffer.buffer.submissions > 0,
+            ((results.buffer.buffer.polygons > 0 &&
+              results.buffer.buffer.submissions > 0) ||
+              (results.buffer.buffer.polyline.resident > 0 &&
+                results.buffer.buffer.polyline.submissions > 0)),
           cacheMode:
             options.cold === false
               ? "保留内存 PBF 缓存；后端切换仍会重建渲染对象"
