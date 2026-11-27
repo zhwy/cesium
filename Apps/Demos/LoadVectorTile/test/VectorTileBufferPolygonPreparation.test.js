@@ -8,6 +8,7 @@ import Ellipsoid from "../../../../packages/core/Source/Ellipsoid.js";
 import EllipsoidTangentPlane from "../../../../packages/core/Source/EllipsoidTangentPlane.js";
 import PolygonPipeline from "../../../../packages/core/Source/PolygonPipeline.js";
 import Geometry from "../src/VectorTileBufferPolygonGeometry.js";
+import PolylineGeometry from "../src/VectorTileBufferPolylineGeometry.js";
 import Placement from "../src/VectorTileGeometryPlacementUtils.js";
 import Diagnostics from "../src/VectorTileDiagnostics.js";
 
@@ -119,7 +120,8 @@ test("非贴地保持洞、细分和高度，所有局部三角索引有效", ()
 test("主线程多样式过滤同步压缩面及 feature，保留洞、片段和线身份", () => {
   const layer = createLayer();
   layer.bufferPolygons = [
-    Geometry.prepareLayer(layer, { ground: true, height: 0 }),
+    Geometry.prepareLayer(layer, { ground: true, height: 0 }, true),
+    Geometry.prepareLayer(layer, { ground: false, height: 100 }, true),
   ];
   const result = Placement.filterPackedLayerByStyleRules(
     layer,
@@ -134,22 +136,48 @@ test("主线程多样式过滤同步压缩面及 feature，保留洞、片段和
     result.features.map((feature) => feature.id),
     [1, 2],
   );
-  assert.deepEqual([...group.featureIndices], [0, 0, 1]);
-  assert.deepEqual([...group.geometryIndices], [0, 1, 0]);
-  assert.deepEqual([...group.geometryTypes], [3, 3, 2]);
+  for (const prepared of result.bufferPolygons) {
+    assert.deepEqual([...prepared.featureIndices], [0, 0, 1]);
+    assert.deepEqual([...prepared.geometryIndices], [0, 1, 0]);
+    assert.deepEqual([...prepared.geometryTypes], [3, 3, 2]);
+  }
   assert.equal(group.positions.length, 45);
   const withHole = Placement.filterPackedLayerByStyleRules(
     layer,
     [{ type: "fill", filter: ["==", ["get", "kind"], 0] }],
     4,
   );
-  assert.deepEqual([...withHole.bufferPolygons[0].holes], [5]);
+  for (const [i, prepared] of withHole.bufferPolygons.entries()) {
+    const full = layer.bufferPolygons[i];
+    assert.deepEqual([...prepared.holes], [5]);
+    assert.deepEqual(
+      prepared.positions,
+      full.positions.subarray(0, full.vertexOffsets[1] * 3),
+    );
+    assert.deepEqual(
+      prepared.triangles,
+      full.triangles?.subarray(0, full.triangleOffsets[1]),
+    );
+  }
   const empty = Placement.filterPackedLayerByStyleRules(
     layer,
     [{ type: "fill", filter: ["==", ["get", "kind"], 99] }],
     4,
   );
-  assert.equal(empty.bufferPolygons[0].positions.length, 0);
+  for (const prepared of empty.bufferPolygons) {
+    assert.equal(prepared.positions.length, 0);
+    assert.equal(prepared.featureIndices.length, 0);
+    assert.deepEqual([...prepared.vertexOffsets], [0]);
+  }
+  for (const prepared of [
+    ...result.bufferPolygons,
+    ...withHole.bufferPolygons,
+    ...empty.bufferPolygons,
+  ]) {
+    assert.equal(prepared.ringPositions, undefined);
+    assert.equal(prepared.ringOffsets, undefined);
+    assert.equal(prepared.polygonOffsets, undefined);
+  }
   assert.equal(empty.features.length, 0);
 });
 
@@ -170,7 +198,7 @@ test("共享准备缓冲按底层 buffer 核算，最后消费者释放后归零
   assert.equal(diagnostics.snapshot().gauges.bufferPolygonPreparedBytes, 0);
 });
 
-test("Worker 契约：任务内复用、可转移数组去重、不启用时不准备", async () => {
+test("Worker 按需省略二维环，保留面、洞、轮廓和拾取映射", async () => {
   const bundle = await build({
     entryPoints: [
       fileURLToPath(
@@ -207,21 +235,76 @@ test("Worker 契约：任务内复用、可转移数组去重、不启用时不�
     `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
   );
   const layer = createLayer();
+  layer.points.positions = layer.lines.positions.subarray(0, 0);
   const input = { layers: { land: layer } };
-  const request = { sourceLayer: "land", ground: true, height: 0 };
-  const transfers = [];
-  const result = await task(
-    { arrayBuffer: input, bufferPolygonRequests: [request, request] },
-    transfers,
-  );
-  assert.equal(result.layers.land.bufferPolygons.length, 1);
-  assert.ok(result.bufferPolygonPrepareMs >= 0);
-  assert.equal(new Set(transfers).size, transfers.length);
-  const moved = structuredClone(result, { transfer: transfers });
-  assert.ok(moved.layers.land.bufferPolygons[0].positions.length > 0);
-  assert.ok(moved.layers.land.polygons.positions.length > 0);
-  assert.ok(layer.polygons.positions.byteLength > 0);
-  assert.equal(result.layers.land.polygons.positions.byteLength, 0);
+  for (const [ground, height] of [
+    [true, 0],
+    [false, 100],
+  ]) {
+    const request = { sourceLayer: "land", ground, height };
+    const parameters = {
+      arrayBuffer: input,
+      bufferPolygonRequests: [request, request],
+      bufferPolylineRequests: PolylineGeometry.createRequests([
+        {
+          sourceLayer: "land",
+          type: "fill",
+          useBufferPrimitive: true,
+          paint: { "fill-outline-color": "#fff" },
+          terrain: { clampToGround: ground, heightOffset: height },
+        },
+      ]),
+    };
+    const transfers = [];
+    const result = await task(parameters, transfers);
+    const fallbackTransfers = [];
+    const fallback = await task(
+      { ...parameters, hasUnsupportedWorkerFilter: true },
+      fallbackTransfers,
+    );
+    const [full] = fallback.layers.land.bufferPolygons;
+    const { ringPositions, ringOffsets, polygonOffsets, ...draw } = full;
+    const ringBuffers = new Set(
+      [ringPositions, ringOffsets, polygonOffsets].map((view) => view.buffer),
+    );
+    assert.deepEqual(
+      [
+        ringPositions.byteLength,
+        ringOffsets.byteLength,
+        polygonOffsets.byteLength,
+      ],
+      [384, 24, 20],
+    );
+    const omittedBuffers = fallbackTransfers.filter((buffer) =>
+      ringBuffers.has(buffer),
+    );
+    assert.equal(omittedBuffers.length, ringBuffers.size);
+    assert.equal(new Set(transfers).size, transfers.length);
+    assert.equal(new Set(fallbackTransfers).size, fallbackTransfers.length);
+    const transferredBytes = transfers.reduce(
+      (sum, buffer) => sum + buffer.byteLength,
+      0,
+    );
+    const fallbackBytes = fallbackTransfers.reduce(
+      (sum, buffer) => sum + buffer.byteLength,
+      0,
+    );
+    assert.equal(fallbackBytes - transferredBytes, 428);
+    assert.equal(result.layers.land.bufferPolygons.length, 1);
+    assert.ok(result.bufferPolygonPrepareMs >= 0);
+    const moved = structuredClone(result, { transfer: transfers });
+    assert.deepEqual(moved.layers.land, {
+      ...fallback.layers.land,
+      bufferPolygons: [draw],
+    });
+    assert.ok(moved.layers.land.bufferPolylines[0].featureIndices.length > 0);
+    assert.equal(
+      moved.layers.land.points.positions.buffer,
+      moved.layers.land.lines.positions.buffer,
+    );
+    assert.ok(layer.polygons.positions.byteLength > 0);
+    assert.equal(result.layers.land.polygons.positions.byteLength, 0);
+  }
   const old = await task({ arrayBuffer: input }, []);
   assert.equal(old.layers.land.bufferPolygons, undefined);
   assert.equal(old.bufferPolygonPrepareMs, undefined);

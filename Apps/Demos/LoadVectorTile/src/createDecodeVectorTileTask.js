@@ -12,6 +12,7 @@ function decodeVectorTileTask(parameters, transferableObjects) {
     propertyProjections,
     clipToTile,
     styleRules,
+    hasUnsupportedWorkerFilter = false,
     promoteId,
     bufferPolygonRequests = [],
     bufferPolylineRequests = [],
@@ -44,7 +45,11 @@ function decodeVectorTileTask(parameters, transferableObjects) {
         )
       ) {
         layer.bufferPolygons.push(
-          VectorTileBufferPolygonGeometry.prepareLayer(layer, request),
+          VectorTileBufferPolygonGeometry.prepareLayer(
+            layer,
+            request,
+            hasUnsupportedWorkerFilter,
+          ),
         );
       }
     }

@@ -13,6 +13,7 @@ import VectorTileFeatureStateStore from "../src/VectorTileFeatureStateStore.js";
 import VectorTileDiagnostics from "../src/VectorTileDiagnostics.js";
 import VectorTileStyleUtils from "../src/VectorTileStyleUtils.js";
 import VectorTileStyleRule from "../src/VectorTileStyleRule.js";
+import VectorTileStyleExpressionUtils from "../src/VectorTileStyleExpressionUtils.js";
 import createPrimitiveBucket from "../src/createVectorTilePrimitiveBucket.js";
 import VectorTileQuadtreePrimitive from "../src/VectorTileQuadtreePrimitive.js";
 import VectorTileLayer from "../src/VectorTileLayer.js";
@@ -639,6 +640,84 @@ test("replacement 未填完保留旧桶，换代和快速取消拒绝提交旧�
   tile.bucketRebuilds.land = rebuild;
   tile.released = true;
   assert.equal(layer._isCurrentBucketRebuild(tile, "land", rebuild), false);
+});
+
+test("首次解码按整批过滤能力准备面，重建按目标图层准备面", async (t) => {
+  const provider = {
+    sourceId: "source",
+    minimumLevel: 0,
+    maximumLevel: 18,
+    tilingScheme: {
+      tileXYToRectangle: () => ({ west: 0, south: 0, east: 1, north: 1 }),
+    },
+    isTileAvailable: () => true,
+    requestTile: () => ({
+      promise: Promise.resolve(new ArrayBuffer(1)),
+      cancel() {},
+    }),
+  };
+  const decode = t.mock.method(
+    VectorTileDecoder.instance(),
+    "decode",
+    async () => ({ layers: {} }),
+  );
+  const supportsFilter =
+    VectorTileStyleExpressionUtils.isWorkerSupportedVectorStyleFilter;
+  // 当前样式校验和 Worker 支持同一组运算符，模拟部分有效样式需要回退。
+  t.mock.method(
+    VectorTileStyleExpressionUtils,
+    "isWorkerSupportedVectorStyleFilter",
+    (filter) => filter?.[0] !== "has" && supportsFilter(filter),
+  );
+
+  const fill = createRule({ filter: ["==", ["get", "kind"], "park"] });
+  const ground = {
+    ...fill,
+    id: "land-ground",
+    terrain: { clampToGround: true },
+    filter: ["has", "name"],
+  };
+  for (const mixed of [false, true]) {
+    const styleDocument = {
+      sources: { source: { type: "vector" } },
+      layers: mixed ? [fill, ground] : [fill],
+    };
+    const runtime = new VectorTileLayer(provider, { styleDocument });
+    const tile = runtime.getVectorTileFromCache(1, 2, 0);
+    tile.processStateMachine({ frameNumber: 1 }, false);
+    await setImmediate();
+    tile.processStateMachine({ frameNumber: 2 }, false);
+    await setImmediate();
+    const initial = decode.mock.calls.at(-1).arguments[1];
+    assert.equal(initial.hasUnsupportedWorkerFilter, mixed);
+    assert.equal(initial.bufferPolygonRequests.length, mixed ? 2 : 1);
+    assert.deepEqual(
+      initial.styleRules?.map(({ id }) => id),
+      mixed ? undefined : [fill.id],
+    );
+    assert.equal(tile.state, ImageryState.READY);
+
+    for (const target of styleDocument.layers) {
+      const calls = decode.mock.callCount();
+      runtime.setStyleLayerBucketRebuild(styleDocument, target.id, {
+        type: "REBUILD_BUCKET",
+      });
+      await setImmediate();
+      assert.equal(decode.mock.callCount(), calls + 1);
+      const rebuild = decode.mock.calls.at(-1).arguments[1];
+      const fallback = target.id === ground.id;
+      assert.equal(rebuild.hasUnsupportedWorkerFilter, fallback);
+      assert.deepEqual(rebuild.bufferPolygonRequests, [
+        { sourceLayer: "land", ground: fallback, height: 0 },
+      ]);
+      assert.deepEqual(
+        rebuild.styleRules?.map(({ id }) => id),
+        fallback ? undefined : [target.id],
+      );
+    }
+    tile.releaseReference();
+    runtime.destroy();
+  }
 });
 
 test("真实 Layer 重建链拒绝晚到结果，颜色更新沿用 Worker 几何", async (t) => {

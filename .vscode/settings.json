@@ -35,4 +35,5 @@
         "${workspaceFolder}/.git-blame-ignore-revs"
     ],
     "chat.byokUtilityModelDefault": "mainAgent",
+    "python-envs.defaultEnvManager": "ms-python.python:system",
 }

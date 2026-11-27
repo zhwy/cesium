@@ -241,8 +241,9 @@
         diagnostics: { enabled: true },
         pixelRatio: window.devicePixelRatio,
         tileCacheSize: 50,
-        // pbfCacheBytes: 0 * 1024 * 1024,
+        pbfCacheBytes: 16 * 1024 * 1024,
       });
+      manager.quadtreePrimitive.preloadAncestors = false;
       manager.addToScene(viewer.scene);
       window._vectorTileManager = manager;
       window._vectorTileBenchmark = createVectorTileBenchmark(viewer, manager);
@@ -337,12 +338,12 @@
               type: "vector",
               cacheBytes: 16 * 1024 * 1024,
               url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/res_parent_plot/{z}/{x}/{y}.pbf",
-              minimumLevel: 11,
+              minimumLevel: 5,
               maximumLevel: 15,
               allowPicking: allowPicking,
               renderBackend: backend,
               promoteId: {
-                res_parent_plot: "plot_id",
+                res_parent_plot: "plot_no",
               },
             },
             res_parent_plot_label: {
@@ -354,7 +355,7 @@
               allowPicking: allowPicking,
               renderBackend: backend,
               promoteId: {
-                res_parent_plot_label: "plot_id",
+                res_parent_plot_label: "plot_no",
               },
             },
             globe: {
@@ -370,158 +371,158 @@
             },
           },
           layers: [
-            {
-              id: "res_org_gr-level2-fill",
-              type: "fill",
-              source: "res_org_gr",
-              sourceLayer: "res_org_gr",
-              maxzoom: 6,
-              paint: {
-                "fill-color": fillStateColor("#00000000"),
-                "fill-outline-color": lineStateColor("#00000000"),
-                "fill-outline-width": 1,
-              },
-              filter: [
-                "all",
-                ["==", ["get", "year"], 2025],
-                ["==", ["get", "org_level"], "2"],
-                ["!", ["in", ["get", "org_code"], "8616"]],
-              ],
-              terrain: {
-                clampToGround: true,
-              },
-            },
-            {
-              id: "res_org_gr-level3-fill",
-              type: "fill",
-              source: "res_org_gr",
-              sourceLayer: "res_org_gr",
-              minzoom: 5,
-              maxzoom: 9,
-              paint: {
-                "fill-color": fillStateColor("#00000000"),
-                "fill-outline-color": lineStateColor("#00000000"),
-                "fill-outline-width": 2,
-              },
-              filter: [
-                "all",
-                ["==", ["get", "year"], 2025],
-                ["==", ["get", "org_level"], "3"],
-                ["!", ["in", ["get", "org_code"], "8616"]],
-              ],
-              terrain: {
-                clampToGround: true,
-              },
-            },
-            {
-              id: "res_org_gr-level4-fill",
-              type: "fill",
-              source: "res_org_gr",
-              sourceLayer: "res_org_gr",
-              minzoom: 9,
-              maxzoom: 12,
-              paint: {
-                "fill-color": fillStateColor("#00000000"),
-                "fill-outline-color": lineStateColor("#00000000"),
-                "fill-outline-width": 2,
-              },
-              filter: [
-                "all",
-                ["==", ["get", "year"], 2025],
-                ["==", ["get", "org_level"], "4"],
-                ["!", ["in", ["get", "org_code"], "8616"]],
-              ],
-              terrain: {
-                clampToGround: true,
-              },
-            },
-            {
-              id: "gp_res_org_gr-level2-text",
-              type: "symbol",
-              source: "gp_res_org_gr",
-              sourceLayer: "gp_res_org_gr",
-              minzoom: 3,
-              maxzoom: 5,
-              layout: {
-                "text-field": ["get", "org_name"],
-                "text-font-family": "sans-serif",
-              },
-              paint: {
-                "text-color": "#ffffff",
-                "text-halo-color": "#000000",
-                "text-halo-width": 3,
-              },
-              filter: [
-                "all",
-                ["==", ["get", "year"], 2025],
-                ["==", ["get", "org_level"], "2"],
-                ["!=", ["get", "bl_branch_com_no"], "8616"],
-              ],
-            },
-            {
-              id: "gp_res_org_gr-level3-text",
-              type: "symbol",
-              source: "gp_res_org_gr",
-              sourceLayer: "gp_res_org_gr",
-              minzoom: 5,
-              maxzoom: 9,
-              layout: {
-                "text-field": ["get", "org_name"],
-                "text-font-family": "sans-serif",
-              },
-              paint: {
-                "text-color": "#ffffff",
-                "text-halo-color": "#000000",
-                "text-halo-width": 3,
-              },
-              filter: [
-                "all",
-                ["==", ["get", "year"], 2025],
-                ["==", ["get", "org_level"], "3"],
-                ["!=", ["get", "bl_branch_com_no"], "8616"],
-              ],
-            },
-            {
-              id: "gp_res_org_gr-level4-text",
-              type: "symbol",
-              source: "gp_res_org_gr",
-              sourceLayer: "gp_res_org_gr",
-              minzoom: 9,
-              maxzoom: 12,
-              layout: {
-                "text-field": ["get", "org_name"],
-                "text-font-family": "sans-serif",
-              },
-              paint: {
-                "text-color": "#ffffff",
-                "text-halo-color": "#000000",
-                "text-halo-width": 3,
-              },
-              filter: [
-                "all",
-                ["==", ["get", "year"], 2025],
-                ["==", ["get", "org_level"], "4"],
-                ["!=", ["get", "bl_branch_com_no"], "8616"],
-              ],
-            },
+            // {
+            //   id: "res_org_gr-level2-fill",
+            //   type: "fill",
+            //   source: "res_org_gr",
+            //   sourceLayer: "res_org_gr",
+            //   maxzoom: 6,
+            //   paint: {
+            //     "fill-color": fillStateColor("#00000000"),
+            //     "fill-outline-color": lineStateColor("#00000000"),
+            //     "fill-outline-width": 1,
+            //   },
+            //   filter: [
+            //     "all",
+            //     ["==", ["get", "year"], 2025],
+            //     ["==", ["get", "org_level"], "2"],
+            //     ["!", ["in", ["get", "org_code"], "8616"]],
+            //   ],
+            //   terrain: {
+            //     clampToGround: true,
+            //   },
+            // },
+            // {
+            //   id: "res_org_gr-level3-fill",
+            //   type: "fill",
+            //   source: "res_org_gr",
+            //   sourceLayer: "res_org_gr",
+            //   minzoom: 5,
+            //   maxzoom: 9,
+            //   paint: {
+            //     "fill-color": fillStateColor("#00000000"),
+            //     "fill-outline-color": lineStateColor("#00000000"),
+            //     "fill-outline-width": 2,
+            //   },
+            //   filter: [
+            //     "all",
+            //     ["==", ["get", "year"], 2025],
+            //     ["==", ["get", "org_level"], "3"],
+            //     ["!", ["in", ["get", "org_code"], "8616"]],
+            //   ],
+            //   terrain: {
+            //     clampToGround: true,
+            //   },
+            // },
+            // {
+            //   id: "res_org_gr-level4-fill",
+            //   type: "fill",
+            //   source: "res_org_gr",
+            //   sourceLayer: "res_org_gr",
+            //   minzoom: 9,
+            //   maxzoom: 12,
+            //   paint: {
+            //     "fill-color": fillStateColor("#00000000"),
+            //     "fill-outline-color": lineStateColor("#00000000"),
+            //     "fill-outline-width": 2,
+            //   },
+            //   filter: [
+            //     "all",
+            //     ["==", ["get", "year"], 2025],
+            //     ["==", ["get", "org_level"], "4"],
+            //     ["!", ["in", ["get", "org_code"], "8616"]],
+            //   ],
+            //   terrain: {
+            //     clampToGround: true,
+            //   },
+            // },
+            // {
+            //   id: "gp_res_org_gr-level2-text",
+            //   type: "symbol",
+            //   source: "gp_res_org_gr",
+            //   sourceLayer: "gp_res_org_gr",
+            //   minzoom: 3,
+            //   maxzoom: 5,
+            //   layout: {
+            //     "text-field": ["get", "org_name"],
+            //     "text-font-family": "sans-serif",
+            //   },
+            //   paint: {
+            //     "text-color": "#ffffff",
+            //     "text-halo-color": "#000000",
+            //     "text-halo-width": 3,
+            //   },
+            //   filter: [
+            //     "all",
+            //     ["==", ["get", "year"], 2025],
+            //     ["==", ["get", "org_level"], "2"],
+            //     ["!=", ["get", "bl_branch_com_no"], "8616"],
+            //   ],
+            // },
+            // {
+            //   id: "gp_res_org_gr-level3-text",
+            //   type: "symbol",
+            //   source: "gp_res_org_gr",
+            //   sourceLayer: "gp_res_org_gr",
+            //   minzoom: 5,
+            //   maxzoom: 9,
+            //   layout: {
+            //     "text-field": ["get", "org_name"],
+            //     "text-font-family": "sans-serif",
+            //   },
+            //   paint: {
+            //     "text-color": "#ffffff",
+            //     "text-halo-color": "#000000",
+            //     "text-halo-width": 3,
+            //   },
+            //   filter: [
+            //     "all",
+            //     ["==", ["get", "year"], 2025],
+            //     ["==", ["get", "org_level"], "3"],
+            //     ["!=", ["get", "bl_branch_com_no"], "8616"],
+            //   ],
+            // },
+            // {
+            //   id: "gp_res_org_gr-level4-text",
+            //   type: "symbol",
+            //   source: "gp_res_org_gr",
+            //   sourceLayer: "gp_res_org_gr",
+            //   minzoom: 9,
+            //   maxzoom: 12,
+            //   layout: {
+            //     "text-field": ["get", "org_name"],
+            //     "text-font-family": "sans-serif",
+            //   },
+            //   paint: {
+            //     "text-color": "#ffffff",
+            //     "text-halo-color": "#000000",
+            //     "text-halo-width": 3,
+            //   },
+            //   filter: [
+            //     "all",
+            //     ["==", ["get", "year"], 2025],
+            //     ["==", ["get", "org_level"], "4"],
+            //     ["!=", ["get", "bl_branch_com_no"], "8616"],
+            //   ],
+            // },
             {
               id: "res_parent_plot-fill",
               type: "fill",
               source: "res_parent_plot",
               sourceLayer: "res_parent_plot",
-              minzoom: 12,
+              minzoom: 5,
               paint: {
                 "fill-color": fillStateColor("#00ffff22"),
                 "fill-outline-color": lineStateColor("#00ffff"),
                 "fill-outline-width": 2,
               },
               terrain: {
-                clampToGround: true,
+                clampToGround: false,
               },
               filter: [
                 "all",
                 ["==", ["get", "year"], 2025],
-                ["!=", ["get", "bl_branch_com_no"], "8616"],
+                ["==", ["get", "bl_branch_com_no"], "8604"],
               ],
               useBufferPrimitive: true,
             },
@@ -547,7 +548,7 @@
               filter: [
                 "all",
                 ["==", ["get", "year"], 2025],
-                ["!=", ["get", "bl_branch_com_no"], "8616"],
+                ["==", ["get", "bl_branch_com_no"], "8604"],
               ],
             },
             // {

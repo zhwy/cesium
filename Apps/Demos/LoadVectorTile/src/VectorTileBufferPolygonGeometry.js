@@ -29,7 +29,7 @@ class VectorTileBufferPolygonGeometry {
     return [...requests.values()];
   }
 
-  static prepareGeometry(rawRings, origin, ground, height) {
+  static prepareGeometry(rawRings, origin, ground, height, includeRings) {
     const rings = [];
     for (const raw of rawRings) {
       const ring = [];
@@ -116,11 +116,11 @@ class VectorTileBufferPolygonGeometry {
       positions: local,
       holes: Uint32Array.from(holes),
       triangles,
-      rings,
+      rings: includeRings ? rings : undefined,
     };
   }
 
-  static prepareLayer(layer, request) {
+  static prepareLayer(layer, request, includeRings = false) {
     const origin = new Cartesian3();
     const candidates = [];
     const polygons = layer.polygons;
@@ -160,9 +160,9 @@ class VectorTileBufferPolygonGeometry {
       });
     }
     const geometries = [];
-    for (const candidate of candidates) {
-      if (geometries.length === 0 && candidate.rings[0]?.length >= 2) {
-        const ring = candidate.rings[0];
+    for (const { rings, index, type, featureIndex } of candidates) {
+      if (geometries.length === 0 && rings[0]?.length >= 2) {
+        const ring = rings[0];
         for (let i = 0; i < ring.length; i += 2) {
           if (Number.isFinite(ring[i]) && Number.isFinite(ring[i + 1])) {
             Cartesian3.fromDegrees(
@@ -177,19 +177,25 @@ class VectorTileBufferPolygonGeometry {
         }
       }
       const geometry = VectorTileBufferPolygonGeometry.prepareGeometry(
-        candidate.rings,
+        rings,
         origin,
         request.ground,
         request.height,
+        includeRings,
       );
       if (geometry) {
-        geometries.push({ ...geometry, ...candidate, rings: geometry.rings });
+        geometries.push({ ...geometry, index, type, featureIndex });
       }
     }
-    return VectorTileBufferPolygonGeometry.pack(geometries, request, origin);
+    return VectorTileBufferPolygonGeometry.pack(
+      geometries,
+      request,
+      origin,
+      includeRings,
+    );
   }
 
-  static pack(geometries, request, origin) {
+  static pack(geometries, request, origin, includeRings) {
     const result = {
       ground: request.ground,
       height: request.height,
@@ -198,13 +204,15 @@ class VectorTileBufferPolygonGeometry {
       vertexOffsets: [0],
       holes: [],
       holeOffsets: [0],
-      ringPositions: [],
-      ringOffsets: [0],
-      polygonOffsets: [0],
       geometryTypes: [],
       geometryIndices: [],
       featureIndices: [],
     };
+    if (includeRings) {
+      result.ringPositions = [];
+      result.ringOffsets = [0];
+      result.polygonOffsets = [0];
+    }
     if (!request.ground) {
       result.triangles = [];
       result.triangleOffsets = [0];
@@ -224,13 +232,15 @@ class VectorTileBufferPolygonGeometry {
         }
         result.triangleOffsets.push(result.triangles.length);
       }
-      for (const ring of geometry.rings) {
-        for (const value of ring) {
-          result.ringPositions.push(value);
+      if (includeRings) {
+        for (const ring of geometry.rings) {
+          for (const value of ring) {
+            result.ringPositions.push(value);
+          }
+          result.ringOffsets.push(result.ringPositions.length / 2);
         }
-        result.ringOffsets.push(result.ringPositions.length / 2);
+        result.polygonOffsets.push(result.ringOffsets.length - 1);
       }
-      result.polygonOffsets.push(result.ringOffsets.length - 1);
       result.geometryTypes.push(geometry.type);
       result.geometryIndices.push(geometry.index);
       result.featureIndices.push(geometry.featureIndex);
@@ -322,11 +332,12 @@ class VectorTileBufferPolygonGeometry {
           featureIndex: group.featureIndices[i],
         });
       }
-      return VectorTileBufferPolygonGeometry.pack(geometries, group, {
-        x: group.origin[0],
-        y: group.origin[1],
-        z: group.origin[2],
-      });
+      return VectorTileBufferPolygonGeometry.pack(
+        geometries,
+        group,
+        { x: group.origin[0], y: group.origin[1], z: group.origin[2] },
+        false,
+      );
     });
   }
 }

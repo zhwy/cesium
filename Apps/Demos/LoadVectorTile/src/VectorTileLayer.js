@@ -371,6 +371,7 @@ class VectorTileLayer {
             },
             styledLayerNames: getStyledLayerNames(styleRules),
             styleRules: workerStyleRules,
+            hasUnsupportedWorkerFilter,
             bufferPolygonRequests:
               VectorTileBufferPolygonGeometry.createRequests(
                 getStyleRulesForBuild(styleDocument),
@@ -973,6 +974,7 @@ class VectorTileLayer {
               },
               styledLayerNames: [styleRule.sourceLayer],
               styleRules: workerStyleRules,
+              hasUnsupportedWorkerFilter,
               bufferPolygonRequests:
                 VectorTileBufferPolygonGeometry.createRequests(styleRules),
               bufferPolylineRequests:
