@@ -3,6 +3,8 @@ import QuadtreePrimitive from "../../../../packages/engine/Source/Scene/Quadtree
 import VectorTileLodSelectionUtils from "./VectorTileLodSelectionUtils.js";
 import SharedPointCollections from "./SharedPointCollections.js";
 
+const CONFIG_COLOR_BUDGET_MS = 4;
+
 /**
  * 判断一个瓦片上的所有图元是否都能在当前帧真正出图。
  * 当 `asynchronous: true` 时，Cesium Primitive 在刚创建后的若干帧里可能仍在
@@ -248,8 +250,29 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
     const startTime = this._diagnostics?.startTimer();
     const tilesToRender = this._tilesToRender;
     const isRenderPass = frameState.passes.render === true;
+    let configBudget;
 
     if (isRenderPass) {
+      configBudget = this._configColorBudget;
+      if (
+        !configBudget ||
+        configBudget.frameNumber !== frameState.frameNumber
+      ) {
+        configBudget = {
+          frameNumber: frameState.frameNumber,
+          remainingMs: CONFIG_COLOR_BUDGET_MS,
+          needsRender: false,
+        };
+        this._configColorBudget = configBudget;
+      }
+      for (const [layer, state] of this._layerRenderStates) {
+        if (!layer._show) {
+          continue;
+        }
+        for (const tile of state.committedRenderSet) {
+          layer.applyPendingConfigUpdates?.(tile, configBudget);
+        }
+      }
       this._diagnostics?.setGauge("sharedPointAddsThisFrame", 0);
       this._diagnostics?.setGauge("sharedPointRemovesThisFrame", 0);
     }
@@ -290,7 +313,7 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
           // 否则在高压加载场景下，可见瓦片可能拿不到时间片，导致无意义的取消与重请求抖动。
           exact.lastNeededFrame = frameState.frameNumber;
           const layer = exact.vectorTileLayer;
-          layer.processBucketRebuilds?.(exact, frameState);
+          layer.processBucketRebuilds?.(exact, frameState, configBudget);
 
           let entry = layerEntries.get(layer);
           if (!entry) {
@@ -315,7 +338,9 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
               ? exact
               : undefined;
           const vt = exactCoverage ?? tileVectorTile.readyVectorTile;
-          layer.processBucketRebuilds?.(vt, frameState);
+          if (vt !== exact) {
+            layer.processBucketRebuilds?.(vt, frameState, configBudget);
+          }
           layer.applyPendingStyleUpdates?.(vt);
           if (
             vt?.state === ImageryState.READY &&
@@ -325,13 +350,16 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
             if (entry.candidates.has(vt)) {
               continue;
             }
-            if (arePrimitivesReady(vt)) {
-              entry.candidates.add(vt);
-              idealTileCount++;
-            } else {
+            if (!arePrimitivesReady(vt)) {
               // 图元已经构建，但 GPU 资源尚未就绪：稍后在隐藏状态下预热。
               // 在此之前它负责的区域仍视为未覆盖，因此保留旧瓦片继续显示。
               warmupTiles.add(vt);
+            } else if (
+              this._layerRenderStates.get(layer)?.committedRenderSet.has(vt) ||
+              layer.applyPendingConfigUpdates?.(vt, configBudget) !== false
+            ) {
+              entry.candidates.add(vt);
+              idealTileCount++;
             }
           }
         }
@@ -475,7 +503,7 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
         primitive.update(frameState);
       }
       for (const tile of state.committedRenderSet) {
-        layer.processBucketRebuilds?.(tile, frameState);
+        layer.processBucketRebuilds?.(tile, frameState, configBudget);
         layer.applyPendingStyleUpdates?.(tile);
         const layerPrimitives = tile.primitives || {};
         const primitiveKeys = Object.keys(layerPrimitives);
@@ -539,6 +567,9 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
             warmUpPrimitive(primitive, frameState);
           }
         }
+      }
+      if (configBudget.needsRender && frameState.afterRender) {
+        frameState.afterRender.push(() => true);
       }
     }
 

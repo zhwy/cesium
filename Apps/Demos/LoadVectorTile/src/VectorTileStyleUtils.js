@@ -17,6 +17,35 @@ const WEB_MERCATOR_CIRCUMFERENCE =
   2.0 * Math.PI * WEB_MERCATOR_EQUATORIAL_RADIUS;
 
 class VectorTileStyleUtils {
+  static areStyleValuesEqual(left, right) {
+    if (left === right) {
+      return true;
+    }
+    if (Array.isArray(left) || Array.isArray(right)) {
+      return (
+        Array.isArray(left) &&
+        Array.isArray(right) &&
+        left.length === right.length &&
+        left.every((value, index) =>
+          VectorTileStyleUtils.areStyleValuesEqual(value, right[index]),
+        )
+      );
+    }
+    if (!CommonUtils.isPlainObject(left) || !CommonUtils.isPlainObject(right)) {
+      return false;
+    }
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    return (
+      leftKeys.length === rightKeys.length &&
+      leftKeys.every(
+        (key) =>
+          Object.prototype.hasOwnProperty.call(right, key) &&
+          VectorTileStyleUtils.areStyleValuesEqual(left[key], right[key]),
+      )
+    );
+  }
+
   /**
    * 规范化并校验外部矢量瓦片样式文档。
    * 文档层仍保留类似 Mapbox 的 `sources` / `layers` 字段命名，便于配置迁移；
@@ -30,6 +59,9 @@ class VectorTileStyleUtils {
       throw new Error("styleDocument must be an object.");
     }
 
+    for (const field of ["version", "sources", "metadata"]) {
+      validateNoConfig(styleDocument[field], `styleDocument.${field}`);
+    }
     const sources = normalizeSources(styleDocument.sources);
     const layers = normalizeLayers(styleDocument.layers, sources);
 
@@ -235,8 +267,11 @@ function normalizeLayers(layers, sources) {
     );
     validateNoFeatureState(layer.filter, `layer "${id}" filter`, id, "filter");
 
+    for (const field of ["minzoom", "maxzoom", "terrain", "metadata"]) {
+      validateNoConfig(layer[field], `layer "${id}" ${field}`);
+    }
     const layout = CommonUtils.cloneValue(layer.layout ?? {});
-    validateStyleObjectFeatureStateUsage(layout, id, "layout", type);
+    validateStyleObjectExpressions(layout, id, "layout", type);
     if (type === "symbol") {
       layout["symbol-placement"] =
         VectorTileGeometryPlacementUtils.normalizeSymbolPlacement(
@@ -244,7 +279,7 @@ function normalizeLayers(layers, sources) {
         );
     }
     const paint = CommonUtils.cloneValue(layer.paint ?? {});
-    validateStyleObjectFeatureStateUsage(paint, id, "paint", type);
+    validateStyleObjectExpressions(paint, id, "paint", type);
 
     if (
       layer.useBufferPrimitive !== undefined &&
@@ -275,18 +310,17 @@ function normalizeLayers(layers, sources) {
   });
 }
 
-function validateStyleObjectFeatureStateUsage(
-  styleObject,
-  layerId,
-  scope,
-  type,
-) {
+function validateStyleObjectExpressions(styleObject, layerId, scope, type) {
   Object.entries(styleObject ?? {}).forEach(([field, value]) => {
+    const path = `layer "${layerId}" ${scope}.${field}`;
     if (Array.isArray(value) && typeof value[0] === "string") {
       VectorTileStyleExpressionUtils.validateVectorStyleExpression(
         value,
-        `layer "${layerId}" ${scope}.${field}`,
+        path,
+        type === "fill" && scope === "paint" && field === "fill-color",
       );
+    } else {
+      validateNoConfig(value, path);
     }
     if (
       !VectorTileStyleExpressionUtils.hasVectorStyleFeatureStateDependency(
@@ -301,6 +335,27 @@ function validateStyleObjectFeatureStateUsage(
       );
     }
   });
+}
+
+function validateNoConfig(value, path) {
+  if (Array.isArray(value)) {
+    if (value[0] === "config") {
+      VectorTileStyleExpressionUtils.validateVectorStyleExpression(
+        value,
+        path,
+        false,
+      );
+    }
+    if (value[0] !== "literal") {
+      value.forEach((item, index) =>
+        validateNoConfig(item, `${path}[${index}]`),
+      );
+    }
+  } else if (CommonUtils.isPlainObject(value)) {
+    for (const key of Object.keys(value)) {
+      validateNoConfig(value[key], `${path}.${key}`);
+    }
+  }
 }
 
 function validateNoFeatureState(value, path, layerId, field) {
@@ -336,7 +391,7 @@ function normalizeLayerVisibility(layer, layerId) {
 }
 
 function collectChangedPaths(previousValue, nextValue, path = "") {
-  if (areStyleValuesEqual(previousValue, nextValue)) {
+  if (VectorTileStyleUtils.areStyleValuesEqual(previousValue, nextValue)) {
     return [];
   }
 
@@ -359,33 +414,6 @@ function collectChangedPaths(previousValue, nextValue, path = "") {
     );
   }
   return paths.sort();
-}
-
-function areStyleValuesEqual(left, right) {
-  if (left === right) {
-    return true;
-  }
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((value, index) => areStyleValuesEqual(value, right[index]))
-    );
-  }
-  if (!CommonUtils.isPlainObject(left) || !CommonUtils.isPlainObject(right)) {
-    return false;
-  }
-  const leftKeys = Object.keys(left);
-  const rightKeys = Object.keys(right);
-  return (
-    leftKeys.length === rightKeys.length &&
-    leftKeys.every(
-      (key) =>
-        Object.prototype.hasOwnProperty.call(right, key) &&
-        areStyleValuesEqual(left[key], right[key]),
-    )
-  );
 }
 
 function getCameraHeightAboveGround(cartographic, options) {

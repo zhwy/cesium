@@ -2,6 +2,42 @@ import assert from "node:assert/strict";
 
 import VectorTileStyleExpressionUtils from "../src/VectorTileStyleExpressionUtils.js";
 
+{
+  const utils = VectorTileStyleExpressionUtils;
+  const configExpression = ["config", "highlightPlotIds"];
+  assert.equal(utils.evaluateVectorStyleExpression(configExpression), null);
+  assert.equal(
+    utils.evaluateVectorStyleExpression(["coalesce", configExpression, "red"]),
+    "red",
+  );
+  utils.validateVectorStyleExpression(configExpression);
+  assert.equal(
+    utils.isWorkerSupportedVectorStyleFilter(configExpression),
+    false,
+  );
+  for (const expression of [
+    ["config"],
+    ["config", "key", "extra"],
+    ["config", ""],
+    ["config", 0],
+    ["config", ["get", "key"]],
+  ]) {
+    assert.throws(
+      () => utils.validateVectorStyleExpression(expression, "paint.fill-color"),
+      /paint\.fill-color.*(?:config|operand)/,
+    );
+  }
+  assert.deepEqual(
+    utils.collectVectorStyleConfigDependencies([
+      "case",
+      ["in", ["get", "plot_id"], configExpression],
+      ["config", "hitColor"],
+      ["literal", { example: ["config", "ignored"] }],
+    ]),
+    ["highlightPlotIds", "hitColor"],
+  );
+}
+
 assert.deepEqual(
   VectorTileStyleExpressionUtils.collectVectorStylePropertyDependencies(
     ["all", ["has", "kind"], ["==", ["get", "status"], "active"]],

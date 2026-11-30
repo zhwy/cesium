@@ -10,7 +10,6 @@ import VectorTileBufferPolygonPrimitive from "./VectorTileBufferPolygonPrimitive
 import VectorTileBufferPolylineGeometry from "./VectorTileBufferPolylineGeometry.js";
 import VectorTileBufferPolylinePrimitive from "./VectorTileBufferPolylinePrimitive.js";
 
-const FALLBACK_FILL_COLOR = "#ff000077";
 const FALLBACK_OUTLINE_COLOR = "#ffffffff";
 const DEFAULT_OUTLINE_WIDTH = 1;
 const BUFFER_ROLE_ALIASES = {
@@ -130,7 +129,8 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
       budget: this._budget,
       allowPicking: this._allowPicking,
       isCurrent: this._isCurrent,
-      getColor: (index) => this._evaluateFillColor(featureIndices[index]),
+      getColor: (index) =>
+        this._evaluateFillColor(this._featureTable[featureIndices[index]]),
     });
     this.addPrimitive(primitive, "buffer-fill", featureIndices);
     this._diagnostics?.increment("bufferPolygonBuckets");
@@ -187,17 +187,6 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
     );
   }
 
-  _evaluateFillColor(featureIndex) {
-    const feature = this._featureTable[featureIndex];
-    return VectorTileBucketUtils.evaluateColorStyleValue(
-      this.styleRule.paint?.["fill-color"],
-      feature,
-      this.buildZoom,
-      FALLBACK_FILL_COLOR,
-      { state: this._getFeatureStateForFeature(feature) },
-    );
-  }
-
   getStyleUpdateFallback(styleRule, plan) {
     for (const property of ["fill-color", "fill-outline-color"]) {
       if (
@@ -217,7 +206,11 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
       return result;
     }
     const updates = [
-      ["buffer-fill", "paint.fill-color", (i) => this._evaluateFillColor(i)],
+      [
+        "buffer-fill",
+        "paint.fill-color",
+        (i) => this._evaluateFillColor(this._featureTable[i]),
+      ],
       [
         "buffer-fill-outline",
         "paint.fill-outline-color",
@@ -264,7 +257,10 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
         feature,
         this.buildZoom,
         binding.fallback,
-        { state: this._getFeatureStateForFeature(feature) },
+        {
+          state: this._getFeatureStateForFeature(feature),
+          config: this._styleConfig,
+        },
       ),
     );
   }

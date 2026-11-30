@@ -451,6 +451,22 @@ terrain: {
 - `packed` 线后端要求 `line-color` 和 `line-width` 为常量，表达式会让该图层自动回退到 instances。
 - `text-background-padding`、`icon-offset`、`text-offset` 的数组值当前建议直接写常量数组。
 
+### 11.3 运行时配置
+
+`manager.setConfigProperty(key, value): boolean` 可以在加载样式前设置配置。配置键是非空字符串，值接受 JSON 字面量，包括有限数值、字符串、布尔值、`null`、数组和普通对象。首次设置或内容变化时返回 `true`，内容相同时返回 `false`。无效输入会抛出错误。数组和对象按不可变快照保存，后续修改传入值不会改变已设置的配置。
+
+在普通填充和 BufferPolygon 填充的 `paint.fill-color` 中，用 `["config", "key"]` 读取配置。缺失的键返回 `null`。数组保留顺序、长度和重复项，`in` 按原类型判断成员关系，例如数字 `7` 与字符串 `"7"` 分别匹配。传入空数组可清空名单。
+
+```js
+const fillColor = [
+  "case",
+  ["in", ["get", "plot_id"], ["config", "highlightPlotIds"]],
+  "red",
+  "green",
+];
+manager.setConfigProperty("highlightPlotIds", [7, 15, 32]);
+```
+
 ## 12. filter
 
 `filter` 使用可序列化过滤表达式。常见示例：

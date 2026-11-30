@@ -5,6 +5,7 @@ const OPERATOR_ARITY = Object.freeze({
   literal: { min: 1, max: 1 },
   get: { min: 1, max: 1 },
   has: { min: 1, max: 1 },
+  config: { min: 1, max: 1 },
   "feature-state": { min: 1, max: 1 },
   boolean: { min: 2, max: 2 },
   "!": { min: 1, max: 1 },
@@ -48,8 +49,12 @@ class VectorTileStyleExpressionUtils {
     return evaluateVectorStyleValue(value, feature, context, fallback);
   }
 
-  static validateVectorStyleExpression(expression, path = "expression") {
-    return validateVectorStyleExpression(expression, path);
+  static validateVectorStyleExpression(
+    expression,
+    path = "expression",
+    allowConfig = true,
+  ) {
+    return validateVectorStyleExpression(expression, path, allowConfig);
   }
 
   static isWorkerSupportedVectorStyleExpression(expression) {
@@ -85,6 +90,12 @@ class VectorTileStyleExpressionUtils {
     return collectVectorStyleStateDependencies(...values);
   }
 
+  static collectVectorStyleConfigDependencies(value) {
+    const keys = new Set();
+    collectExpressionKeys(value, "config", keys);
+    return [...keys].sort();
+  }
+
   static evaluateVectorStyleFilter(filter, feature, context = {}) {
     if (filter === undefined || filter === null) {
       return true;
@@ -108,6 +119,15 @@ class VectorTileStyleExpressionUtils {
       return true;
     }
     return isWorkerSupportedVectorStyleExpression(filter);
+  }
+
+  static validateSerializableConstant(
+    value,
+    name,
+    strict = false,
+    ancestors = new Set(),
+  ) {
+    return validateSerializableConstant(value, name, strict, ancestors);
   }
 }
 
@@ -139,6 +159,7 @@ function evaluateVectorStyleValue(value, feature, context = {}, fallback) {
  * @param {object} [context.properties]
  * @param {object} [context.state]
  * @param {number} [context.zoom]
+ * @param {object} [context.config]
  * @returns {*}
  */
 function evaluateVectorStyleExpression(expression, context = {}) {
@@ -156,6 +177,8 @@ function evaluateVectorStyleExpression(expression, context = {}) {
       return hasProperty(expression, context);
     case "feature-state":
       return getFeatureStateValue(expression, context);
+    case "config":
+      return context.config?.get(expression[1]) ?? null;
     case "boolean":
       return evaluateBoolean(expression, context);
     case "!":
@@ -235,7 +258,7 @@ function evaluateVectorStyleExpression(expression, context = {}) {
   }
 }
 
-function validateVectorStyleExpression(expression, path = "expression") {
+function validateVectorStyleExpression(expression, path, allowConfig) {
   if (typeof expression === "function") {
     throw new Error(`${path} must be serializable and cannot be a function.`);
   }
@@ -262,12 +285,12 @@ function validateVectorStyleExpression(expression, path = "expression") {
   }
 
   if (operator === "match") {
-    validateMatch(expression, path);
+    validateMatch(expression, path, allowConfig);
     return;
   }
 
   if (operator === "interpolate") {
-    validateInterpolation(expression, path);
+    validateInterpolation(expression, path, allowConfig);
     return;
   }
 
@@ -280,19 +303,32 @@ function validateVectorStyleExpression(expression, path = "expression") {
     return;
   }
 
-  if (operator === "case") {
-    validateCase(expression, path);
+  if (operator === "config") {
+    if (!CommonUtils.isNonEmptyString(expression[1])) {
+      throw new Error(`${path}[1] must be a non-empty string config key.`);
+    }
+    if (!allowConfig) {
+      throw new Error(
+        `${path} cannot use config outside fill paint.fill-color.`,
+      );
+    }
     return;
   }
 
+  if (operator === "case" && expression.length % 2 !== 0) {
+    throw new Error(
+      `${path} operator "case" requires condition/output pairs and a final fallback.`,
+    );
+  }
+
   for (let i = 1; i < expression.length; ++i) {
-    validateVectorStyleExpression(expression[i], `${path}[${i}]`);
+    validateVectorStyleExpression(expression[i], `${path}[${i}]`, allowConfig);
   }
 }
 
 function isWorkerSupportedVectorStyleExpression(expression) {
   try {
-    validateVectorStyleExpression(expression);
+    validateVectorStyleExpression(expression, "expression", false);
     return true;
   } catch {
     return false;
@@ -302,7 +338,7 @@ function isWorkerSupportedVectorStyleExpression(expression) {
 function collectVectorStyleStateDependencies(...values) {
   const keys = new Set();
   for (const value of values) {
-    collectStateDependencies(value, keys);
+    collectExpressionKeys(value, "feature-state", keys);
   }
   return [...keys].sort();
 }
@@ -314,7 +350,7 @@ function validateVectorStyleFilter(filter, path = "filter") {
   if (typeof filter === "function") {
     throw new Error(`${path} must be serializable and cannot be a function.`);
   }
-  validateVectorStyleExpression(filter, path);
+  validateVectorStyleExpression(filter, path, false);
 }
 
 function getProperty(expression, context) {
@@ -335,7 +371,7 @@ function collectPropertyDependencies(value, state) {
     return;
   }
 
-  if (operator === "feature-state") {
+  if (operator === "feature-state" || operator === "config") {
     return;
   }
 
@@ -382,7 +418,7 @@ function collectPropertyDependencies(value, state) {
   }
 }
 
-function collectStateDependencies(value, keys) {
+function collectExpressionKeys(value, targetOperator, keys) {
   if (!Array.isArray(value) || value.length === 0) {
     return;
   }
@@ -392,7 +428,7 @@ function collectStateDependencies(value, keys) {
     return;
   }
 
-  if (operator === "feature-state") {
+  if (operator === targetOperator) {
     if (typeof value[1] === "string") {
       keys.add(value[1]);
     }
@@ -400,27 +436,27 @@ function collectStateDependencies(value, keys) {
   }
 
   if (operator === "match") {
-    collectStateDependencies(value[1], keys);
+    collectExpressionKeys(value[1], targetOperator, keys);
     for (let i = 3; i < value.length; i += 2) {
-      collectStateDependencies(value[i], keys);
+      collectExpressionKeys(value[i], targetOperator, keys);
     }
     if (value.length % 2 === 1) {
-      collectStateDependencies(value[value.length - 1], keys);
+      collectExpressionKeys(value[value.length - 1], targetOperator, keys);
     }
     return;
   }
 
   if (operator === "interpolate") {
-    collectStateDependencies(value[2], keys);
+    collectExpressionKeys(value[2], targetOperator, keys);
     for (let i = 4; i < value.length; i += 2) {
-      collectStateDependencies(value[i], keys);
+      collectExpressionKeys(value[i], targetOperator, keys);
     }
     return;
   }
 
   const startIndex = typeof operator === "string" ? 1 : 0;
   for (let i = startIndex; i < value.length; ++i) {
-    collectStateDependencies(value[i], keys);
+    collectExpressionKeys(value[i], targetOperator, keys);
   }
 }
 
@@ -464,7 +500,10 @@ function evaluateIn(expression, context) {
   const needle = evaluateVectorStyleExpression(expression[1], context);
   const haystack = evaluateVectorStyleExpression(expression[2], context);
   if (Array.isArray(haystack)) {
-    return haystack.includes(needle);
+    return (
+      context.config?.hasArrayValue?.(haystack, needle) ??
+      haystack.includes(needle)
+    );
   }
   if (typeof haystack === "string" && typeof needle === "string") {
     return haystack.includes(needle);
@@ -670,7 +709,12 @@ function interpolateValues(a, b, t) {
   return t < 0.5 ? a : b;
 }
 
-function validateSerializableConstant(value, path, ancestors = new Set()) {
+function validateSerializableConstant(
+  value,
+  path,
+  strict = false,
+  ancestors = new Set(),
+) {
   if (
     value === null ||
     typeof value === "string" ||
@@ -689,9 +733,22 @@ function validateSerializableConstant(value, path, ancestors = new Set()) {
       throw new Error(`${path} must be serializable and cannot be circular.`);
     }
     ancestors.add(value);
+    let entries = 0;
     value.forEach((item, index) => {
-      validateSerializableConstant(item, `${path}[${index}]`, ancestors);
+      if (strict && !Object.hasOwn(value, index)) {
+        throw new Error(`${path} must be a dense JSON array.`);
+      }
+      entries++;
+      validateSerializableConstant(
+        item,
+        `${path}[${index}]`,
+        strict,
+        ancestors,
+      );
     });
+    if (strict && entries !== value.length) {
+      throw new Error(`${path} must be a dense JSON array.`);
+    }
     ancestors.delete(value);
     return;
   }
@@ -700,8 +757,16 @@ function validateSerializableConstant(value, path, ancestors = new Set()) {
       throw new Error(`${path} must be serializable and cannot be circular.`);
     }
     ancestors.add(value);
+    if (strict && Object.getOwnPropertySymbols(value).length > 0) {
+      throw new Error(`${path} must have string keys.`);
+    }
     Object.keys(value).forEach((key) => {
-      validateSerializableConstant(value[key], `${path}.${key}`, ancestors);
+      validateSerializableConstant(
+        value[key],
+        `${path}.${key}`,
+        strict,
+        ancestors,
+      );
     });
     ancestors.delete(value);
     return;
@@ -731,35 +796,29 @@ function validateOperatorArity(expression, path) {
   );
 }
 
-function validateCase(expression, path) {
-  if (expression.length % 2 !== 0) {
-    throw new Error(
-      `${path} operator "case" requires condition/output pairs and a final fallback.`,
-    );
-  }
-  for (let i = 1; i < expression.length; ++i) {
-    validateVectorStyleExpression(expression[i], `${path}[${i}]`);
-  }
-}
-
-function validateMatch(expression, path) {
+function validateMatch(expression, path, allowConfig) {
   if (expression.length % 2 === 0) {
     throw new Error(
       `${path} operator "match" requires label/output pairs and a final fallback.`,
     );
   }
-  validateVectorStyleExpression(expression[1], `${path}[1]`);
+  validateVectorStyleExpression(expression[1], `${path}[1]`, allowConfig);
   for (let i = 2; i < expression.length - 1; i += 2) {
     validateSerializableConstant(expression[i], `${path}[${i}]`);
-    validateVectorStyleExpression(expression[i + 1], `${path}[${i + 1}]`);
+    validateVectorStyleExpression(
+      expression[i + 1],
+      `${path}[${i + 1}]`,
+      allowConfig,
+    );
   }
   validateVectorStyleExpression(
     expression[expression.length - 1],
     `${path}[${expression.length - 1}]`,
+    allowConfig,
   );
 }
 
-function validateInterpolation(expression, path) {
+function validateInterpolation(expression, path, allowConfig) {
   const interpolation = expression[1];
   if (
     !Array.isArray(interpolation) ||
@@ -775,10 +834,14 @@ function validateInterpolation(expression, path) {
       `${path} operator "interpolate" requires at least two complete stop/output pairs.`,
     );
   }
-  validateVectorStyleExpression(expression[2], `${path}[2]`);
+  validateVectorStyleExpression(expression[2], `${path}[2]`, allowConfig);
   for (let i = 3; i + 1 < expression.length; i += 2) {
     validateSerializableConstant(expression[i], `${path}[${i}]`);
-    validateVectorStyleExpression(expression[i + 1], `${path}[${i + 1}]`);
+    validateVectorStyleExpression(
+      expression[i + 1],
+      `${path}[${i + 1}]`,
+      allowConfig,
+    );
   }
 }
 

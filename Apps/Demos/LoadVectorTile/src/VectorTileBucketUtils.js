@@ -1,5 +1,6 @@
 import Cartesian3 from "../../../../packages/core/Source/Cartesian3.js";
 import Color from "../../../../packages/core/Source/Color.js";
+import ColorGeometryInstanceAttribute from "../../../../packages/core/Source/ColorGeometryInstanceAttribute.js";
 import defined from "../../../../packages/core/Source/defined.js";
 import GroundPolylinePrimitive from "../../../../packages/engine/Source/Scene/GroundPolylinePrimitive.js";
 import GroundPrimitive from "../../../../packages/engine/Source/Scene/GroundPrimitive.js";
@@ -41,6 +42,23 @@ class VectorTileBucketUtils {
     options = {},
   ) {
     return evaluateColorStyleValue(value, metadata, zoom, fallback, options);
+  }
+
+  static writeInstanceColor(attributes, color, skipUnchanged = false) {
+    const previous = attributes?.color;
+    if (
+      !attributes ||
+      (skipUnchanged &&
+        previous &&
+        previous[0] === Color.floatToByte(color.red) &&
+        previous[1] === Color.floatToByte(color.green) &&
+        previous[2] === Color.floatToByte(color.blue) &&
+        previous[3] === Color.floatToByte(color.alpha))
+    ) {
+      return false;
+    }
+    attributes.color = ColorGeometryInstanceAttribute.toValue(color, previous);
+    return true;
   }
 
   static doesStyleRuleMatchMetadata(
@@ -158,6 +176,7 @@ function evaluateColorStyleValue(
       metadata,
       {
         state: options.state ?? {},
+        config: options.config,
         zoom,
         level: zoom,
       },

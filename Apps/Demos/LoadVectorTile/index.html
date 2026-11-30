@@ -214,9 +214,10 @@
         animation: false,
         scene3DOnly: true,
         useBrowserRecommendedResolution: false,
-        terrainProvider: await Cesium.createWorldTerrainAsync(),
+        // terrainProvider: await Cesium.createWorldTerrainAsync(),
       });
       viewer.scene.debugShowFramesPerSecond = true;
+      viewer.imageryLayers.removeAll();
       window._viewer = viewer;
       viewer.camera.flyTo({
         destination: {
@@ -252,6 +253,8 @@
       let hoveredTarget;
       let selectedTarget;
       let bufferValidationBusy = false;
+      let plotHighlightTimer;
+      const plotHighlightConfigKey = "highlightPlotIds";
       const bufferLayerOverrides = new Map();
 
       function switchBackend(backend) {
@@ -259,12 +262,16 @@
         hoveredTarget = undefined;
         selectedTarget = undefined;
         manager.removeAll();
-        const fillStateColor = (fallback) => [
+
+        const fillStateColor = (fallback, highlightPlot = false) => [
           "case",
           ["boolean", ["feature-state", "selected"], false],
           "#00ffffff",
           ["boolean", ["feature-state", "hover"], false],
           "#ffff00cc",
+          ...(highlightPlot
+            ? ["in", ["get", "plot_id"], ["config", plotHighlightConfigKey]]
+            : []),
           ["all", ["==", ["get", "bl_branch_com_no"], "8606"]],
           "rgba(129,186,255,0.5)",
           ["all", ["==", ["get", "bl_branch_com_no"], "8605"]],
@@ -285,6 +292,7 @@
           "rgba(204,151,232,0.5)",
           fallback,
         ];
+
         const lineStateColor = (fallback) => [
           "case",
           ["boolean", ["feature-state", "selected"], false],
@@ -311,6 +319,7 @@
           "rgba(204,151,232,0.5)",
           fallback,
         ];
+
         manager.setStyle({
           version: 1,
           sources: {
@@ -512,7 +521,7 @@
               sourceLayer: "res_parent_plot",
               minzoom: 5,
               paint: {
-                "fill-color": fillStateColor("#00ffff22"),
+                "fill-color": fillStateColor("#00ffff77", true),
                 "fill-outline-color": lineStateColor("#00ffff"),
                 "fill-outline-width": 2,
               },
@@ -522,7 +531,7 @@
               filter: [
                 "all",
                 ["==", ["get", "year"], 2025],
-                ["==", ["get", "bl_branch_com_no"], "8604"],
+                ["!=", ["get", "bl_branch_com_no"], "8616"],
               ],
               useBufferPrimitive: true,
             },
@@ -548,7 +557,7 @@
               filter: [
                 "all",
                 ["==", ["get", "year"], 2025],
-                ["==", ["get", "bl_branch_com_no"], "8604"],
+                ["!=", ["get", "bl_branch_com_no"], "8616"],
               ],
             },
             // {
@@ -659,6 +668,25 @@
 
         updateBackendUI(backend);
       }
+
+      window._test = () => {
+        if (plotHighlightTimer !== undefined) {
+          return;
+        }
+        plotHighlightTimer = window.setInterval(() => {
+          const ids = new Set();
+          while (ids.size < 100_000) {
+            ids.add(6_000_000 + Math.floor(Math.random() * 2_000_000));
+          }
+          manager.setConfigProperty(plotHighlightConfigKey, [...ids]);
+        }, 5000);
+      };
+
+      window._stopTest = () => {
+        window.clearInterval(plotHighlightTimer);
+        plotHighlightTimer = undefined;
+        manager.setConfigProperty(plotHighlightConfigKey, []);
+      };
 
       function updateBackendUI(backend) {
         document.getElementById("backendLabel").textContent = backend;
@@ -818,11 +846,12 @@
       const bufferCompare = document.getElementById("compareBufferPolygons");
       const bufferStatus = document.getElementById("bufferValidationStatus");
       const bufferResult = document.getElementById("bufferValidationResult");
+
       bufferTestLayer.addEventListener("change", () => {
         const layer = manager
           .getStyle()
           .layers.find((item) => item.id === bufferTestLayer.value);
-        bufferSwitch.checked = layer.useBufferPrimitive === true;
+        bufferSwitch.checked = layer?.useBufferPrimitive === true;
         bufferStatus.textContent = "在有效视野内运行对比。";
         bufferResult.textContent = "";
       });
@@ -830,12 +859,14 @@
         manager
           .getStyle()
           .layers.find((layer) => layer.id === bufferTestLayer.value)
-          .useBufferPrimitive === true;
+          ?.useBufferPrimitive === true;
+
       bufferSwitch.addEventListener("change", () => {
         const useBufferPrimitive = bufferSwitch.checked;
         bufferLayerOverrides.set(bufferTestLayer.value, useBufferPrimitive);
         manager.setLayerStyle(bufferTestLayer.value, { useBufferPrimitive });
       });
+
       bufferCompare.addEventListener("click", async () => {
         const cameraInputs =
           viewer.scene.screenSpaceCameraController.enableInputs;

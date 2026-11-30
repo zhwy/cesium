@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+定义矢量瓦片样式文档的图层配置、样式表达式和属性依赖规则，约束配置校验、表达式序列化，以及主线程与 Worker 对受支持表达式的求值行为。
+
+## Requirements
 
 ### Requirement: Symbol layers support Cesium label presentation options
 
@@ -412,7 +416,7 @@ The vector tile style system SHALL use normalized style documents as the source 
 
 ### Requirement: Extended expressions preserve serialization and dependency behavior
 
-新增表达式 SHALL 在主线程样式值、filter、worker filter 和属性投影中保持一致的可序列化求值与依赖分析行为。
+允许用于 filter 的扩展表达式 SHALL 在主线程样式值、filter、worker filter 和属性投影中保持一致的可序列化求值与依赖分析行为。
 
 #### Scenario: 在新增操作符中收集属性依赖
 
@@ -431,7 +435,7 @@ The vector tile style system SHALL use normalized style documents as the source 
 
 #### Scenario: 新增表达式可前移到 worker
 
-- **WHEN** filter 仅包含本变更支持的可序列化操作符且通过统一校验
+- **WHEN** filter 仅包含允许用于 filter 的可序列化操作符且通过统一校验
 - **THEN** 系统 SHALL 将其视为 worker 支持的表达式并保持与主线程相同的求值结果
 
 ### Requirement: 样式图层支持 useBufferPrimitive 开关
@@ -485,3 +489,27 @@ The vector tile style system SHALL use normalized style documents as the source 
 
 - **WHEN** 图层从省略 useBufferPrimitive 更新为显式 false 且其他字段不变
 - **THEN** 系统按规范化后的相同样式处理，不触发额外重建
+
+### Requirement: 填充色可以读取运行时样式配置
+
+`fill` 图层的 `paint.fill-color` SHALL 支持 `["config", "key"]` 作为独立值或嵌套表达式。它 SHALL 从当前 manager 的运行时配置读取原类型值，缺失时返回 `null`。配置键 MUST 是非空字符串字面量。样式快照和序列化结果 SHALL 只包含取值表达式。
+
+#### Scenario: 组合属性读取与成员判断
+
+- **WHEN** `fill-color` 使用 `["in", ["get", "plot_id"], ["config", "highlightPlotIds"]]`
+- **THEN** 系统 SHALL 保留 `plot_id` 属性并按其原类型判断成员关系，即使关闭拾取也应得到相同结果
+
+#### Scenario: 读取普通值与缺失配置
+
+- **WHEN** 颜色表达式读取已设置的字符串、布尔值、数值或数组，或对缺失配置使用 `coalesce`
+- **THEN** 系统 SHALL 保留已设置值的类型，并允许 `coalesce` 为缺失配置选取回退值
+
+#### Scenario: 配置数组可供其他数组操作使用
+
+- **WHEN** `length` 或 `at` 读取配置返回的数组
+- **THEN** 结果 SHALL 保持数组的长度、顺序和重复项语义
+
+#### Scenario: 拒绝无效语法和不支持的位置
+
+- **WHEN** `config` 缺少参数、包含多余参数、使用空键或动态键，或者出现在 `fill-color` 之外的样式字段
+- **THEN** 样式校验 SHALL 拒绝输入并指出表达式所在路径

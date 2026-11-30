@@ -1,8 +1,122 @@
 import assert from "node:assert/strict";
+import ImageryState from "../../../../packages/engine/Source/Scene/ImageryState.js";
+import QuadtreeTile from "../../../../packages/engine/Source/Scene/QuadtreeTile.js";
+import VectorSurfaceTile from "../src/VectorSurfaceTile.js";
+import VectorTileStyleExpressionUtils from "../src/VectorTileStyleExpressionUtils.js";
 
 const Cesium = await import("../../../../Build/CesiumUnminified/index.js");
 const { default: VectorTileLayerManager } =
   await import("../src/VectorTileLayerManager.js");
+
+{
+  let renders = 0;
+  const manager = new VectorTileLayerManager({
+    scene: { requestRender: () => renders++ },
+  });
+  const context = { config: manager._styleConfig };
+  const ids = [7, 3, 7];
+  const config = ["config", "plotIds"];
+  const evaluate = (expression) =>
+    VectorTileStyleExpressionUtils.evaluateVectorStyleExpression(
+      expression,
+      context,
+    );
+
+  assert.equal(manager.setConfigProperty("plotIds", ids), true);
+  const snapshot = evaluate(config);
+  ids[0] = 9;
+  assert.equal(manager.setConfigProperty("plotIds", [7, 3, 7]), false);
+  assert.equal(evaluate(config), snapshot);
+  assert.equal(Object.isFrozen(snapshot), true);
+  assert.deepEqual(snapshot, [7, 3, 7]);
+  assert.equal(evaluate(["in", 7, config]), true);
+  assert.equal(evaluate(["in", "7", config]), false);
+  assert.equal(evaluate(["in", 9, config]), false);
+  assert.equal(evaluate(["in", "3", ["literal", ["3"]]]), true);
+  assert.equal(evaluate(["in", "bc", "abc"]), true);
+  assert.equal(evaluate(["length", config]), 3);
+  assert.equal(evaluate(["at", 1, config]), 3);
+  assert.equal(evaluate(["index-of", 7, config, 1]), 2);
+  assert.deepEqual(evaluate(["slice", config, 1]), [3, 7]);
+  assert.equal(context.config.hasArrayValue(snapshot, 7), true);
+  assert.equal(Object.isFrozen(context.config), true);
+  for (const value of [true, 0, "", null, { nested: ["red"] }]) {
+    assert.equal(manager.setConfigProperty("scalar", value), true);
+    assert.deepEqual(evaluate(["config", "scalar"]), value);
+    assert.equal(manager.setConfigProperty("scalar", value), false);
+  }
+
+  const circular = [];
+  circular.push(circular);
+  for (const value of [
+    undefined,
+    NaN,
+    Infinity,
+    7n,
+    () => 7,
+    [undefined],
+    new Date(),
+    circular,
+    new Array(1),
+  ]) {
+    assert.throws(
+      () => manager.setConfigProperty("plotIds", value),
+      /config value/,
+    );
+  }
+  assert.throws(() => manager.setConfigProperty("", []), /config key/);
+  assert.equal(evaluate(config), snapshot);
+  assert.equal(manager.setConfigProperty("plotIds", []), true);
+  assert.equal(evaluate(["in", 7, config]), false);
+  assert.equal(renders, 0);
+  console.log("✓ runtime config stores immutable, type-preserving snapshots");
+}
+
+for (const replaceStyle of [false, true]) {
+  const manager = new VectorTileLayerManager();
+  const style = {
+    version: 1,
+    sources: {
+      land: {
+        type: "vector",
+        url: "https://example.com/{z}/{x}/{y}.pbf",
+      },
+    },
+    layers: [createFillRule("land-fill", "land")],
+  };
+  manager.setStyle(style);
+  const quadtree = manager.quadtreePrimitive;
+  const roots = QuadtreeTile.createLevelZeroTiles(
+    quadtree.tileProvider.tilingScheme,
+  );
+  quadtree._levelZeroTiles = roots;
+  const root = roots[0];
+  const child = root.southwestChild;
+  for (const tile of [root, child]) {
+    quadtree._tileReplacementQueue.markTileRendered(tile);
+    VectorSurfaceTile.initialize(tile, manager.vectorTileLayers);
+  }
+  const rootBinding = root.data.tileVectorTiles[0];
+  const readyTile = rootBinding.loadingVectorTile;
+  readyTile.state = ImageryState.READY;
+  rootBinding.processStateMachine(root, {}, true);
+  const loadingTile = child.data.tileVectorTiles[0].loadingVectorTile;
+
+  if (replaceStyle) {
+    manager.setStyle(style);
+  } else {
+    manager.removeAll();
+  }
+
+  assert.doesNotThrow(() => quadtree.beginFrame({ passes: { render: true } }));
+  assert.equal(readyTile.referenceCount, 0);
+  assert.equal(loadingTile.referenceCount, 0);
+  assert.equal(readyTile.isDestroyed(), true);
+  assert.equal(loadingTile.isDestroyed(), true);
+  console.log(
+    `✓ ${replaceStyle ? "setStyle" : "removeAll"} releases quadtree references before destroying tiles`,
+  );
+}
 
 {
   const provider = createProviderStub("land", [

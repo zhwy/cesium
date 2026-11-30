@@ -1,4 +1,3 @@
-import ColorGeometryInstanceAttribute from "../../../../packages/core/Source/ColorGeometryInstanceAttribute.js";
 import VectorTileBucketUtils from "./VectorTileBucketUtils.js";
 import VectorTileStyleExpressionUtils from "./VectorTileStyleExpressionUtils.js";
 import VectorTileFeatureStateUtils from "./VectorTileFeatureStateUtils.js";
@@ -46,6 +45,7 @@ function VectorTilePrimitiveBucket(styleRule, options = {}) {
   this._sourceId = options.sourceId;
   this._vectorTile = options.vectorTile;
   this._featureStateStore = options.featureStateStore;
+  this._styleConfig = options.styleConfig;
   this._featureStateOwner = options.featureStateOwner;
   this._featureStateBindings = new Map();
   this._pendingFeatureStateKeys = new Map();
@@ -236,15 +236,7 @@ VectorTilePrimitiveBucket.prototype.getStyleUpdateFallback = function (
       continue;
     }
     const value = styleRule.paint?.[colorStyle.property];
-    if (
-      hasTranslucentRecordColor(
-        record,
-        value,
-        colorStyle.fallback,
-        this._featureTable,
-        this.buildZoom,
-      )
-    ) {
+    if (hasTranslucentRecordColor(record, value, colorStyle.fallback, this)) {
       return VectorTileBucketFallbackReason.RENDER_STATE;
     }
   }
@@ -345,12 +337,10 @@ VectorTilePrimitiveBucket.prototype.applyStyle = function (
         colorStyle.fallback,
         {
           state: this._getFeatureStateForFeature(feature),
+          config: this._styleConfig,
         },
       );
-      attributes.color = ColorGeometryInstanceAttribute.toValue(
-        color,
-        attributes.color,
-      );
+      VectorTileBucketUtils.writeInstanceColor(attributes, color);
       instanceUpdates++;
     }
   }
@@ -450,6 +440,7 @@ VectorTilePrimitiveBucket.prototype.destroy = function () {
     return;
   }
   this._destroyed = true;
+  this._pendingConfigColors = undefined;
   this.primitiveRecords.forEach(({ primitive }) => {
     this._pickRegistry?.unregister(primitive);
     if (!primitive.isDestroyed()) {
@@ -618,13 +609,10 @@ VectorTilePrimitiveBucket.prototype._applyFeatureStateBinding = function (
     binding.fallback,
     {
       state: this._getFeatureStateForFeature(feature),
+      config: this._styleConfig,
     },
   );
-  attributes.color = ColorGeometryInstanceAttribute.toValue(
-    color,
-    attributes.color,
-  );
-  return true;
+  return VectorTileBucketUtils.writeInstanceColor(attributes, color);
 };
 
 VectorTilePrimitiveBucket.prototype._getFeatureStateForFeature = function (
@@ -636,31 +624,35 @@ VectorTilePrimitiveBucket.prototype._getFeatureStateForFeature = function (
   return this._featureStateStore.peek(this.sourceLayer, feature.id);
 };
 
-function hasTranslucentRecordColor(
-  record,
-  value,
-  fallback,
-  featureTable,
-  zoom,
-) {
+function hasTranslucentRecordColor(record, value, fallback, bucket) {
   const featureIndices = record.instanceFeatureIndices;
+  const options = { config: bucket._styleConfig };
   if (!featureIndices || featureIndices.length === 0) {
     return (
       VectorTileBucketUtils.evaluateColorStyleValue(
         value,
         undefined,
-        zoom,
+        bucket.buildZoom,
         fallback,
+        options,
       ).alpha < 1
     );
   }
+  const usesConfig =
+    VectorTileStyleExpressionUtils.collectVectorStyleConfigDependencies(value)
+      .length > 0;
   for (const featureIndex of featureIndices) {
+    const feature = bucket._featureTable[featureIndex];
+    if (usesConfig) {
+      options.state = bucket._getFeatureStateForFeature(feature);
+    }
     if (
       VectorTileBucketUtils.evaluateColorStyleValue(
         value,
-        featureTable[featureIndex],
-        zoom,
+        feature,
+        bucket.buildZoom,
         fallback,
+        options,
       ).alpha < 1
     ) {
       return true;

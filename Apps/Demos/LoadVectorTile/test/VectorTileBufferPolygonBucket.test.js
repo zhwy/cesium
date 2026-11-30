@@ -17,6 +17,8 @@ import VectorTileStyleExpressionUtils from "../src/VectorTileStyleExpressionUtil
 import createPrimitiveBucket from "../src/createVectorTilePrimitiveBucket.js";
 import VectorTileQuadtreePrimitive from "../src/VectorTileQuadtreePrimitive.js";
 import VectorTileLayer from "../src/VectorTileLayer.js";
+import VectorTileLayerManager from "../src/VectorTileLayerManager.js";
+import VectorTileCoverageState from "../src/VectorTileCoverageState.js";
 import ImageryState from "../../../../packages/engine/Source/Scene/ImageryState.js";
 import VectorTileDecoder from "../src/VectorTileDecoder.js";
 import { setImmediate } from "node:timers/promises";
@@ -99,10 +101,336 @@ function createRule(extra = {}) {
   };
 }
 
-function getMaterial(bucket) {
+function getMaterial(bucket, index = 0) {
   return bucket.primitives[0].collection
-    .get(0, new BufferPolygon())
+    .get(index, new BufferPolygon())
     .getMaterial(new BufferPolygonMaterial());
+}
+
+test("可见瓦片分帧更新，缓存、新建及 replacement 提交前使用最新版本", (t) => {
+  const manager = new VectorTileLayerManager({ diagnostics: true });
+  const rule = createRule({
+    paint: {
+      "fill-color": [
+        "case",
+        ["in", ["get", "plot_id"], ["config", "plotIds"]],
+        "red",
+        "lime",
+      ],
+    },
+  });
+  manager.setStyle({
+    sources: { source: { type: "vector", url: "/{z}/{x}/{y}.pbf" } },
+    layers: [rule],
+  });
+  const runtime = manager.vectorTileLayers.get(0);
+  const renderer = manager.quadtreePrimitive;
+  const count = 64;
+  const packed = createLayer(
+    Array.from({ length: count }, () => [0, 0, 2, 0, 2, 2, 0, 0]),
+  );
+  packed.features = Array.from({ length: count }, (_, i) => ({
+    id: i,
+    properties: { plot_id: i },
+  }));
+  packed.polygons.polygonOffsets = Uint32Array.from(
+    { length: count + 1 },
+    (_, i) => i,
+  );
+  packed.polygons.featureIndices = Uint32Array.from(
+    { length: count },
+    (_, i) => i,
+  );
+  packed.bufferPolygons = [
+    VectorTileBufferPolygonGeometry.prepareLayer(
+      packed,
+      VectorTileBufferPolygonGeometry.getParameters(rule),
+    ),
+  ];
+  const decoded = { layers: { land: packed } };
+  const tiles = [0, 1, 2].map((x) => {
+    const tile = runtime.getVectorTileFromCache(x, 0, 2);
+    runtime._buildTilePrimitives(tile, decoded, 2);
+    tile.coverageState = VectorTileCoverageState.READY;
+    tile.state = ImageryState.READY;
+    t.mock.method(
+      tile.buckets.land.primitives[0].collection,
+      "update",
+      () => {},
+    );
+    return tile;
+  });
+  const [visible, cached, arriving] = tiles;
+  fillBucket(visible.buckets.land);
+  fillBucket(cached.buckets.land);
+  let frameNumber = 100;
+  const render = (...rendered) => {
+    renderer._tilesToRender = rendered.map((tile) => ({
+      data: { tileVectorTiles: [{ readyVectorTile: tile }] },
+    }));
+    const frame = {
+      frameNumber: frameNumber++,
+      mode: 3,
+      passes: { render: true },
+      commandList: [],
+      afterRender: [],
+    };
+    renderer.renderTiles(frame);
+    return frame;
+  };
+  render(visible, cached);
+  const state = renderer._layerRenderStates.get(runtime);
+  render(visible);
+  assert.equal(state.committedRenderSet.has(cached), false);
+
+  // 一组求色耗尽共享预算。精确控制仍在填充的瓦片已经写过哪些实例。
+  let clock = 0;
+  t.mock.method(performance, "now", () => clock);
+  const evaluate = visible.buckets.land._evaluateFillColor.bind(
+    visible.buckets.land,
+  );
+  t.mock.method(visible.buckets.land, "_evaluateFillColor", (...args) => {
+    clock += 0.25;
+    return evaluate(...args);
+  });
+  const arrivingPrimitive = arriving.buckets.land.primitives[0];
+  const add = arrivingPrimitive.collection.add.bind(
+    arrivingPrimitive.collection,
+  );
+  const filling = t.mock.method(
+    arrivingPrimitive.collection,
+    "add",
+    (...args) => {
+      clock += 0.25;
+      return add(...args);
+    },
+  );
+  render(visible, arriving);
+  assert.equal(arrivingPrimitive.ready, false);
+  assert.ok(arrivingPrimitive.collection.primitiveCount > 0);
+
+  manager.setConfigProperty(
+    "plotIds",
+    Array.from({ length: count }, (_, i) => i),
+  );
+  const first = render(visible, arriving);
+  assert.equal(getMaterial(visible.buckets.land, 0).color.red, 1);
+  assert.equal(getMaterial(visible.buckets.land, count - 1).color.green, 1);
+  assert.ok(first.afterRender.some((request) => request()));
+  assert.equal(getMaterial(cached.buckets.land, 0).color.green, 1);
+  assert.equal(state.committedRenderSet.has(arriving), false);
+
+  manager.setConfigProperty("plotIds", [count - 1]);
+  render(visible, cached, arriving);
+  assert.equal(getMaterial(visible.buckets.land, 0).color.green, 1);
+  assert.equal(state.committedRenderSet.has(cached), false);
+  filling.mock.restore();
+  for (let i = 0; i < 5; i++) {
+    render(visible, cached, arriving);
+  }
+  for (const tile of tiles) {
+    assert.equal(state.committedRenderSet.has(tile), true);
+    assert.equal(getMaterial(tile.buckets.land, 0).color.green, 1);
+    assert.equal(getMaterial(tile.buckets.land, count - 1).color.red, 1);
+  }
+
+  const old = visible.buckets.land;
+  const plan = { changedPaths: ["paint.fill-color"] };
+  const revision = runtime.getStyleLayerRevision("land");
+  const rebuild = runtime._markStyleLayerBucketDirty(
+    visible,
+    "land",
+    revision,
+    plan,
+  );
+  rebuild.dirty = false;
+  const replacement = runtime._buildReplacementBucket(
+    visible,
+    decoded,
+    rule,
+    undefined,
+    revision,
+    rebuild,
+  );
+  rebuild.replacementBucket = replacement;
+  t.mock.method(replacement.primitives[0].collection, "update", () => {});
+  fillBucket(replacement);
+  manager.setConfigProperty("plotIds", [0]);
+  assert.equal(
+    runtime._commitStyleLayerBucketReplacement(visible, "land", rebuild),
+    false,
+  );
+  assert.equal(visible.buckets.land, old);
+  for (let i = 0; i < 5; i++) {
+    render(visible, cached, arriving);
+  }
+  assert.equal(visible.buckets.land, replacement);
+  assert.equal(old.primitives.length, 0);
+  assert.equal(getMaterial(replacement, 0).color.red, 1);
+  assert.equal(getMaterial(replacement, count - 1).color.green, 1);
+
+  manager.setConfigProperty("plotIds", []);
+  runtime.applyPendingConfigUpdates(visible, { remainingMs: 0 });
+  assert.ok(replacement._pendingConfigColors);
+  manager.removeLayer("land");
+  assert.equal(replacement._pendingConfigColors, undefined);
+  manager.removeAll();
+  assert.equal(renderer._layerRenderStates.size, 0);
+});
+
+test("普通填充的配置透明度回退只重建目标 bucket，并保留旧覆盖", async (t) => {
+  const manager = new VectorTileLayerManager({ diagnostics: true });
+  const rule = createRule({
+    useBufferPrimitive: false,
+    paint: { "fill-color": ["coalesce", ["config", "fill"], "red"] },
+  });
+  manager.setStyle({
+    sources: { source: { type: "vector", url: "/{z}/{x}/{y}.pbf" } },
+    layers: [rule, createRule({ id: "other", useBufferPrimitive: false })],
+  });
+  const runtime = manager.vectorTileLayers.get(0);
+  const tile = runtime.getVectorTileFromCache(0, 0, 0);
+  const decoded = { layers: { land: createLayer() } };
+  runtime._buildTilePrimitives(tile, decoded, 0);
+  tile.state = ImageryState.READY;
+  const { land: old, other } = tile.buckets;
+  old.primitives[0]._ready = true;
+  assert.equal(old.primitives[0].appearance.translucent, false);
+
+  const request = t.mock.method(
+    runtime.vectorTileProvider,
+    "requestTile",
+    () => ({
+      promise: Promise.resolve(new ArrayBuffer(1)),
+    }),
+  );
+  const decode = t.mock.method(
+    VectorTileDecoder.instance(),
+    "decode",
+    async () => decoded,
+  );
+  manager.setConfigProperty("fill", "#00ff0080");
+  assert.equal(runtime.applyPendingConfigUpdates(tile), false);
+  assert.equal(tile.buckets.land, old);
+  assert.equal(tile.bucketRebuilds.land.revision, 0);
+  runtime.processBucketRebuilds(tile);
+  await setImmediate();
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(decode.mock.callCount(), 1);
+  assert.equal(tile.buckets.land, old);
+  const replacement = tile.bucketRebuilds.land.replacementBucket;
+  assert.equal(replacement.primitives[0].appearance.translucent, true);
+  assert.deepEqual(
+    [...replacement.primitives[0].geometryInstances[0].attributes.color.value],
+    [0, 255, 0, 128],
+  );
+  replacement.primitives[0]._ready = true;
+  runtime.processBucketRebuilds(tile);
+  assert.equal(tile.buckets.land, replacement);
+  assert.equal(tile.buckets.other, other);
+  assert.equal(runtime.getStyleLayerRevision("land"), 0);
+  manager.removeAll();
+});
+
+for (const useBufferPrimitive of [false, true]) {
+  test(`运行时配置只更新依赖它的填充色（Buffer=${useBufferPrimitive}）`, () => {
+    let renders = 0;
+    const manager = new VectorTileLayerManager({
+      diagnostics: true,
+      scene: { requestRender: () => renders++ },
+    });
+    const rule = createRule({
+      useBufferPrimitive,
+      paint: {
+        "fill-color": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          "cyan",
+          ["boolean", ["feature-state", "hover"], false],
+          "yellow",
+          ["in", ["get", "plot_id"], ["config", "plotIds"]],
+          "red",
+          "lime",
+        ],
+      },
+    });
+    const other = createRule({ id: "other", useBufferPrimitive });
+    manager.setConfigProperty("plotIds", [7]);
+    manager.setStyle({
+      sources: { source: { type: "vector", url: "/{z}/{x}/{y}.pbf" } },
+      layers: [rule, other],
+    });
+    const runtime = manager.vectorTileLayers.get(0);
+    const tile = runtime.getVectorTileFromCache(0, 0, 0);
+    const packed = createLayer();
+    packed.features[0].properties.plot_id = 7;
+    if (useBufferPrimitive) {
+      packed.bufferPolygons = [
+        VectorTileBufferPolygonGeometry.prepareLayer(
+          packed,
+          VectorTileBufferPolygonGeometry.getParameters(rule),
+        ),
+      ];
+    }
+    runtime._buildTilePrimitives(tile, { layers: { land: packed } }, 0);
+    const bucket = tile.buckets.land;
+    const primitive = bucket.primitives[0];
+    let actualColor;
+    if (useBufferPrimitive) {
+      fillBucket(bucket);
+      actualColor = () => getMaterial(bucket).color.toBytes();
+    } else {
+      const attributes = {
+        color: primitive.geometryInstances[0].attributes.color.value,
+      };
+      primitive._ready = true;
+      primitive.getGeometryInstanceAttributes = () => attributes;
+      actualColor = () => [...attributes.color];
+    }
+    assert.deepEqual(actualColor(), [255, 0, 0, 255]);
+    const start = manager.diagnostics.snapshot().counters;
+    assert.equal(manager.setConfigProperty("unreferenced", true), true);
+    assert.equal(renders, useBufferPrimitive ? 1 : 0);
+    assert.equal(manager.setConfigProperty("plotIds", [7, 9]), true);
+    assert.equal(manager.setConfigProperty("plotIds", [7, 9]), false);
+    runtime.applyPendingConfigUpdates(tile);
+    assert.equal(
+      manager.diagnostics.snapshot().counters.configFillColorWrites,
+      0,
+    );
+    assert.equal(runtime.getStyleLayerState("other").configRevision, 0);
+
+    const target = { source: "source", sourceLayer: "land", id: 7 };
+    manager.setFeatureState(target, { selected: true, hover: true });
+    manager.setConfigProperty("plotIds", []);
+    runtime.applyPendingConfigUpdates(tile);
+    assert.deepEqual(actualColor(), [0, 255, 255, 255]);
+    manager.removeFeatureState(target, "selected");
+    assert.deepEqual(actualColor(), [255, 255, 0, 255]);
+    manager.removeFeatureState(target, "hover");
+    assert.deepEqual(actualColor(), [0, 255, 0, 255]);
+    manager.setConfigProperty("plotIds", ["7"]);
+    runtime.applyPendingConfigUpdates(tile);
+    assert.deepEqual(actualColor(), [0, 255, 0, 255]);
+    manager.setConfigProperty("plotIds", [7]);
+    runtime.applyPendingConfigUpdates(tile);
+    assert.deepEqual(actualColor(), [255, 0, 0, 255]);
+    const end = manager.diagnostics.snapshot().counters;
+    assert.equal(end.configFillColorEvaluations, 4);
+    assert.equal(end.configFillColorWrites, 1);
+    for (const key of [
+      "pbfCacheHits",
+      "pbfCacheMisses",
+      "decodedTilesAtLevel0",
+      "primitiveBuckets",
+    ]) {
+      assert.equal(end[key], start[key], key);
+    }
+    assert.equal(tile.buckets.land, bucket);
+    assert.equal(runtime.getStyleLayerRevision("land"), 0);
+    assert.equal(runtime.contentRevision, tile.contentRevision);
+    manager.removeAll();
+  });
 }
 
 test("图层开关校验、序列化和结构更新", () => {

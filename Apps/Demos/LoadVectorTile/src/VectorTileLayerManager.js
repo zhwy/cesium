@@ -12,6 +12,7 @@ import VectorTilePbfCache from "./VectorTilePbfCache.js";
 import VectorTileTaskScheduler from "./VectorTileTaskScheduler.js";
 import VectorTileStyleRule from "./VectorTileStyleRule.js";
 import VectorTileStyleUtils from "./VectorTileStyleUtils.js";
+import VectorTileStyleExpressionUtils from "./VectorTileStyleExpressionUtils.js";
 import VectorTilePickRegistry from "./VectorTilePickRegistry.js";
 import VectorTileFeatureStateUtils from "./VectorTileFeatureStateUtils.js";
 import TileType from "./TileType.js";
@@ -131,6 +132,14 @@ class VectorTileLayerManager {
     this._scene = options.scene;
     this._pickRegistry = new VectorTilePickRegistry();
     this._providersBySourceId = new Map();
+    const values = new Map();
+    const arrayIndexes = new WeakMap();
+    this._configValues = values;
+    this._configArrayIndexes = arrayIndexes;
+    this._styleConfig = Object.freeze({
+      get: (key) => values.get(key),
+      hasArrayValue: (array, value) => arrayIndexes.get(array)?.has(value),
+    });
 
     this._vectorTileLayers = new VectorTileLayerCollection();
     // 四叉树与 provider 必须共用同一个 maximumScreenSpaceError：
@@ -157,8 +166,21 @@ class VectorTileLayerManager {
       this._vectorTileLayers.layerAdded.addEventListener(invalidateTiles);
     this._removeLayerRemovedListener =
       this._vectorTileLayers.layerRemoved.addEventListener((layer) => {
-        invalidateTiles();
         this._quadtreePrimitive.removeLayerRenderState(layer);
+        // 集合会在移除事件结束后销毁图层，四叉树引用必须在这里释放。
+        this._quadtreePrimitive.forEachLoadedTile((tile) => {
+          const tileVectorTiles = tile.data.tileVectorTiles;
+          for (let i = tileVectorTiles.length - 1; i >= 0; --i) {
+            const binding = tileVectorTiles[i];
+            const vectorTile =
+              binding.loadingVectorTile ?? binding.readyVectorTile;
+            if (vectorTile.vectorTileLayer === layer) {
+              binding.freeResources();
+              tileVectorTiles.splice(i, 1);
+            }
+          }
+        });
+        invalidateTiles();
       });
     this._removeLayerVisibilityListener =
       this._vectorTileLayers.layerShownOrHidden.addEventListener(
@@ -317,6 +339,7 @@ class VectorTileLayerManager {
       decodeScheduler: this._decodeScheduler,
       buildScheduler: this._buildScheduler,
       bufferPolygonBudget: this._bufferPolygonBudget,
+      styleConfig: this._styleConfig,
       pickRegistry: this._pickRegistry,
     };
     provider.setPbfCache?.(this._pbfCache);
@@ -533,6 +556,52 @@ class VectorTileLayerManager {
     }
 
     return undefined;
+  }
+
+  /**
+   * 设置 manager 共享的运行时样式配置。数组和对象按不可变快照保存。
+   *
+   * @param {string} key 非空配置键。
+   * @param {*} value JSON 可序列化的字面量。
+   * @returns {boolean} 首次设置或值变化时返回 `true`。
+   */
+  setConfigProperty(key, value) {
+    if (!CommonUtils.isNonEmptyString(key)) {
+      throw new DeveloperError("config key must be a non-empty string.");
+    }
+    VectorTileStyleExpressionUtils.validateSerializableConstant(
+      value,
+      "config value",
+      true,
+    );
+    if (
+      VectorTileStyleUtils.areStyleValuesEqual(
+        this._configValues.get(key),
+        value,
+      )
+    ) {
+      return false;
+    }
+
+    const snapshot = freezeConfigSnapshot(value);
+    if (Array.isArray(snapshot)) {
+      this._configArrayIndexes.set(snapshot, new Set(snapshot));
+    }
+    this._configValues.set(key, snapshot);
+    let needsRender = false;
+    for (let i = 0; i < this._vectorTileLayers.length; ++i) {
+      const layer = this._vectorTileLayers.get(i);
+      for (const state of layer._styleLayerStates.values()) {
+        if (state.configDependencies.includes(key)) {
+          state.configRevision++;
+          needsRender = true;
+        }
+      }
+    }
+    if (needsRender) {
+      this._scene?.requestRender?.();
+    }
+    return true;
   }
 
   /**
@@ -788,6 +857,23 @@ function mergeStyleValue(currentValue, newValue) {
     result[key] = mergeStyleValue(currentValue[key], newValue[key]);
   });
   return result;
+}
+
+function freezeConfigSnapshot(value) {
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map(freezeConfigSnapshot));
+  }
+  if (CommonUtils.isPlainObject(value)) {
+    return Object.freeze(
+      Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [
+          key,
+          freezeConfigSnapshot(item),
+        ]),
+      ),
+    );
+  }
+  return value;
 }
 
 function validateFeatureStateTarget(target) {

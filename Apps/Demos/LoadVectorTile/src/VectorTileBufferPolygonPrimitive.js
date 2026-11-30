@@ -93,12 +93,15 @@ class VectorTileBufferPolygonPrimitive {
     );
   }
 
-  setColor(index, color) {
+  setColor(index, color, skipUnchanged = false) {
     if (index >= this.collection.primitiveCount) {
       return false;
     }
     const polygon = this.collection.get(index, this._polygon);
     polygon.getMaterial(this._material);
+    if (skipUnchanged && this._material.color.toRgba() === color.toRgba()) {
+      return false;
+    }
     Color.clone(color, this._material.color);
     polygon.setMaterial(this._material);
     return true;

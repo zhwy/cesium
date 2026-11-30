@@ -760,6 +760,21 @@ manager.vectorTileLayers.remove(layer, true);
 
 ## 12. 性能诊断
 
+### 地块名单热更新
+
+在 Demo 浏览器控制台运行 `_test()`，每 5 秒替换一次由 10 万个不重复离散数字 ID 组成的 `highlightPlotIds` 名单。重复调用沿用同一个定时器。运行 `_stopTest()` 停止并清空名单。
+
+填充色按选中（青色）、悬浮（半透明黄色）、名单命中（红色）、默认（绿色）的顺序求值。也可在停止定时器后用实际地块 ID 手动验证。
+
+```js
+_vectorTileManager.setConfigProperty("highlightPlotIds", [plotId]);
+_vectorTileManager.setConfigProperty("highlightPlotIds", []);
+```
+
+诊断计数器 `configFillColorEvaluations` 和 `configFillColorWrites` 分别记录配置热更新中重新求色和实际写入的实例数。
+
+### 诊断数据
+
 Demo URL 添加 `?diagnostics`：
 
 ```text

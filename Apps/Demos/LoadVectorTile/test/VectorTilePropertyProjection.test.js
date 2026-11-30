@@ -3,6 +3,55 @@ import assert from "node:assert/strict";
 import VectorTilePropertyProjectionUtils from "../src/VectorTilePropertyProjectionUtils.js";
 import VectorTileStyleUtils from "../src/VectorTileStyleUtils.js";
 
+{
+  const expression = [
+    "case",
+    ["in", ["get", "plot_id"], ["config", "highlightPlotIds"]],
+    "red",
+    "green",
+  ];
+  const layer = {
+    id: "plots",
+    type: "fill",
+    source: "demo",
+    sourceLayer: "plots",
+    paint: { "fill-color": expression },
+    layout: { example: ["literal", ["config", "ignored"]] },
+  };
+  const document = { sources: { demo: { type: "vector" } }, layers: [layer] };
+  const style = VectorTileStyleUtils.normalizeStyleDocument(document);
+  const projection =
+    VectorTilePropertyProjectionUtils.createVectorTilePropertyProjections(
+      style,
+    ).plots;
+  assert.deepEqual(projection.properties, ["plot_id"]);
+  assert.equal(projection.pick.enabled, false);
+  assert.deepEqual(style.layers[0].paint["fill-color"], expression);
+
+  for (const [patch, path] of [
+    [{ filter: expression }, /filter\[1\]\[2\]/],
+    [{ layout: { color: expression } }, /layout\.color\[1\]\[2\]/],
+    [
+      { paint: { "fill-outline-color": expression } },
+      /paint\.fill-outline-color\[1\]\[2\]/,
+    ],
+    [{ type: "line" }, /paint\.fill-color\[1\]\[2\]/],
+    [
+      { terrain: { heightOffset: ["config", "height"] } },
+      /terrain\.heightOffset/,
+    ],
+  ]) {
+    assert.throws(
+      () =>
+        VectorTileStyleUtils.normalizeStyleDocument({
+          ...document,
+          layers: [{ ...layer, ...patch }],
+        }),
+      path,
+    );
+  }
+}
+
 function createStyle(source = {}) {
   return VectorTileStyleUtils.normalizeStyleDocument({
     sources: { demo: { type: "vector", ...source } },

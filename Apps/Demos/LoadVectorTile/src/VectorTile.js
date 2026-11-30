@@ -152,6 +152,11 @@ VectorTile.prototype.cancelPendingTasks = function () {
   this.networkTask?.cancel();
   this.decodeTask?.cancel();
   this.buildTask?.cancel();
+  for (const bucket of Object.values(this.buckets ?? {})) {
+    if (bucket._pendingConfigColors) {
+      bucket._pendingConfigColors = undefined;
+    }
+  }
   if (this.bucketRebuilds) {
     Object.values(this.bucketRebuilds).forEach((rebuild) => {
       rebuild.cancel?.();
