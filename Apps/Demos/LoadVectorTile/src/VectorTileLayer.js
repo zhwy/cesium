@@ -163,6 +163,7 @@ class VectorTileLayer {
     /**
      * 当前仍处于网络请求中的 `VectorTile` 集合，
      * 每帧由 {@link VectorTileLayer#cancelStaleRequests} 检查是否过期。
+     * @private
      * @type {Set<VectorTile>}
      */
     this._inFlightTiles = new Set();

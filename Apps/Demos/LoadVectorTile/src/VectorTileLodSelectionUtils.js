@@ -28,7 +28,7 @@ function tileKey(x, y, level) {
  * @param {number} x
  * @param {number} y
  * @param {number} level
- * @returns {{x: number, y: number, level: number}[]}
+ * @returns {Array.<{x: number, y: number, level: number}>}
  */
 function getDirectChildCoords(x, y, level) {
   const childLevel = level + 1;

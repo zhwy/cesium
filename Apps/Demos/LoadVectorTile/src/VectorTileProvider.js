@@ -53,6 +53,7 @@ MVTLoader.instance();
 /**
  * 矢量瓦片数据源的基类，负责统一管理来源配置、层级范围和网络请求入口。
  *
+ * @constructor
  * @param {object} [options={}] 构造参数。
  * @param {string} [options.url] 瓦片服务地址模板。
  * @param {object} [options.tilingScheme] Cesium 瓦片切片方案。

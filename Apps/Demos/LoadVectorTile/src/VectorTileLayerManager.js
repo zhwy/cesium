@@ -27,40 +27,75 @@ const TILING_SCHEME_CONSTRUCTORS = {
 };
 
 /**
+ * 定位运行时要素状态的标识。
+ *
+ * @typedef {object} VectorTileFeatureStateTarget
+ * @property {string} source 数据源 ID。
+ * @property {string} sourceLayer 数据源内部的图层名。
+ * @property {string|number} id 要素 ID。
+ */
+
+/**
  * 协调整个矢量瓦片图层系统：管理 provider、运行时图层、四叉树 primitive 与调度器。
  *
  * @param {object} [options={}] 构造参数。
- * @param {*} [options.diagnostics] 诊断配置，传给 `VectorTileDiagnostics`。
+ * @param {boolean|object} [options.diagnostics] 诊断配置，传入 `true` 可直接启用诊断。
+ * @param {boolean} [options.diagnostics.enabled=false] 使用对象配置时，是否启用诊断。
  * @param {number} [options.maximumNetworkTasks=8] 网络请求最大并发数。
  * @param {number} [options.maximumDecodeTasks=2] 解码任务最大并发数。
  * @param {number} [options.maximumBuildTasks=1] 构建任务最大并发数。
- * @param {string} [options.tilingScheme="WebMercatorTilingScheme"] Cesium 切片方案类型名。
+ * @param {string} [options.tilingScheme="WebMercatorTilingScheme"] Cesium 切片方案类型名，支持 `WebMercatorTilingScheme` 和 `GeographicTilingScheme`。
  * @param {object} [options.scene] 初始 Cesium 场景。
  * @param {object} [options.iconResources] 图标资源注册表。
- * @param {object} [options.iconImages] 图标资源注册表的别名配置。
+ * @param {object} [options.iconImages] 图标资源注册表的别名配置，与 `iconResources` 合并，同名图标以此配置为准。
  * @param {number} [options.maximumScreenSpaceError=2] 四叉树 LOD 切换阈值。
  * @param {number} [options.tileSize=512] 样式缩放与误差计算使用的瓦片宽度。
  * @param {number} [options.pixelRatio=1] 设备像素比。
  * @param {number} [options.tileCacheSize=100] 四叉树 primitive 的瓦片缓存大小。
- * @param {number} [options.pbfCacheBytes=64*1024*1024] 所有 source 共享的 ready PBF payload 预算。
+ * @param {number} [options.pbfCacheBytes=64*1024*1024] 所有数据源共享的已就绪 PBF 数据缓存预算，单位为字节。设为 `0` 时不保留已就绪的 PBF 数据。
  */
 class VectorTileLayerManager {
+  /**
+   * 负责瓦片选择和渲染的四叉树 primitive。
+   * @type {VectorTileQuadtreePrimitive}
+   * @readonly
+   */
   get quadtreePrimitive() {
     return this._quadtreePrimitive;
   }
 
+  /**
+   * 管理器使用的切片方案实例。
+   * @type {GeographicTilingScheme|WebMercatorTilingScheme}
+   * @readonly
+   */
   get tilingScheme() {
     return this._tilingScheme;
   }
 
+  /**
+   * 按图层顺序维护的运行时矢量瓦片图层集合。
+   * @type {VectorTileLayerCollection}
+   * @readonly
+   */
   get vectorTileLayers() {
     return this._vectorTileLayers;
   }
 
+  /**
+   * 收集矢量瓦片计数器、耗时和帧指标的诊断实例。
+   * @type {VectorTileDiagnostics}
+   * @readonly
+   */
   get diagnostics() {
     return this._diagnostics;
   }
 
+  /**
+   * 由所有数据源共享的 PBF 数据缓存。
+   * @type {VectorTilePbfCache}
+   * @readonly
+   */
   get pbfCache() {
     return this._pbfCache;
   }
@@ -143,6 +178,11 @@ class VectorTileLayerManager {
     this._removeVectorDataPrefetch = undefined;
   }
 
+  /**
+   * 将四叉树 primitive 加入场景，为现有图层设置场景并注册预取和诊断监听。
+   *
+   * @param {Scene} scene 目标 Cesium 场景。
+   */
   addToScene(scene) {
     this._scene = scene;
     this._setSceneOnLayers(scene);
@@ -182,6 +222,7 @@ class VectorTileLayerManager {
     }
   }
 
+  /** 从当前场景移除四叉树 primitive，并注销管理器注册的监听和预取。 */
   removeFromScene() {
     this._removeLayerAddedListener?.();
     this._removeLayerRemovedListener?.();
@@ -203,6 +244,14 @@ class VectorTileLayerManager {
     this._scene = undefined;
   }
 
+  /**
+   * 向已注册数据源对应的运行时图层追加一条样式规则。
+   *
+   * @param {string} sourceId 已注册的数据源 ID。
+   * @param {object} [layerOptions={}] 样式图层配置，`source` 由 `sourceId` 指定。
+   * @returns {VectorTileLayer|undefined} 对应的运行时图层，缺少运行时图层时返回 `undefined`。
+   * @throws {DeveloperError} 数据源 ID 为空、类型无效或对应的 provider 未注册。
+   */
   addLayer(sourceId, layerOptions = {}) {
     if (typeof sourceId !== "string" || sourceId.length === 0) {
       throw new DeveloperError("sourceId must be a non-empty string.");
@@ -232,6 +281,13 @@ class VectorTileLayerManager {
     return runtimeLayer;
   }
 
+  /**
+   * 将 provider 接入管理器的共享资源，并把对应的运行时图层加入图层集合。
+   *
+   * @param {VectorTileProvider} provider 矢量瓦片数据提供器。
+   * @param {number} [index] 插入位置，从 0 开始。省略时追加到末尾。
+   * @returns {VectorTileLayer} 新增的运行时图层。
+   */
   addLayerProvider(provider, index) {
     //>>includeStart('debug', pragmas.debug);
     if (!defined(provider)) {
@@ -279,6 +335,14 @@ class VectorTileLayerManager {
     return runtimeLayer;
   }
 
+  /**
+   * 使用管理器的切片方案和共享资源创建 provider。可通过 `addLayerProvider` 注册创建的实例。
+   *
+   * @param {string} sourceId 数据源 ID。
+   * @param {object} source 数据源配置，包含瓦片地址及可选的请求和渲染配置。
+   * @param {VectorTileStyleRule[]} styleRules 该数据源的样式规则。
+   * @returns {VectorTileProvider|undefined} 创建的 provider，瓦片类型或格式组合不受支持时返回 `undefined`。
+   */
   createManagedProvider(sourceId, source, styleRules) {
     return this._createProvider({
       dataTypeField: "type",
@@ -319,6 +383,13 @@ class VectorTileLayerManager {
     });
   }
 
+  /**
+   * 从运行时图层的样式文档中移除指定规则。
+   *
+   * @param {string} layerId 样式图层 ID。
+   * @param {boolean} [destroy=true] 预留参数，当前实现未使用。
+   * @returns {boolean} 移除规则时返回 `true`，找不到规则时返回 `false`。
+   */
   removeLayer(layerId, destroy = true) {
     const runtimeLayer = this._findLayerByStyleRuleId(layerId);
     if (!runtimeLayer) {
@@ -337,15 +408,33 @@ class VectorTileLayerManager {
     return true;
   }
 
+  /**
+   * 清空 provider 注册表，并从集合移除所有运行时图层。
+   *
+   * @param {boolean} [destroy=true] 是否销毁移除的运行时图层。
+   */
   removeAll(destroy = true) {
     this._providersBySourceId.clear();
     this._vectorTileLayers.removeAll(destroy);
   }
 
+  /**
+   * 按数据源 ID 查找已注册的 provider。
+   *
+   * @param {string} sourceId 数据源 ID。
+   * @returns {VectorTileProvider|undefined} 已注册的 provider，未找到时返回 `undefined`。
+   */
   getProvider(sourceId) {
     return this._providersBySourceId.get(sourceId);
   }
 
+  /**
+   * 注销指定的 provider 实例，并移除对应的运行时图层。
+   *
+   * @param {VectorTileProvider} provider 要注销的 provider 实例。
+   * @param {boolean} [destroy=true] 是否销毁对应的运行时图层。
+   * @returns {boolean} 注销该实例时返回 `true`，否则返回 `false`。
+   */
   removeProvider(provider, destroy = true) {
     if (!provider?.sourceId) {
       return false;
@@ -361,6 +450,13 @@ class VectorTileLayerManager {
     return false;
   }
 
+  /**
+   * 按数据源 ID 注销 provider，并移除对应的运行时图层。
+   *
+   * @param {string} sourceId 数据源 ID。
+   * @param {boolean} [destroy=true] 是否销毁对应的运行时图层。
+   * @returns {boolean} 注销 provider 时返回 `true`，未找到时返回 `false`。
+   */
   removeProviderBySourceId(sourceId, destroy = true) {
     const provider = this._providersBySourceId.get(sourceId);
     if (!provider) {
@@ -370,6 +466,11 @@ class VectorTileLayerManager {
     return this.removeProvider(provider, destroy);
   }
 
+  /**
+   * 规范化样式文档并替换现有图层，为有样式规则的数据源创建运行时图层。
+   *
+   * @param {object} styleDocument 包含 `sources` 和 `layers` 的样式文档。
+   */
   setStyle(styleDocument) {
     const normalizedStyle =
       VectorTileStyleUtils.normalizeStyleDocument(styleDocument);
@@ -391,6 +492,11 @@ class VectorTileLayerManager {
     this._quadtreePrimitive.invalidateAllTiles();
   }
 
+  /**
+   * 汇总当前运行时图层的数据源和样式规则。
+   *
+   * @returns {object|undefined} 规范化后的样式文档，没有数据源时返回 `undefined`。
+   */
   getStyle() {
     const sources = {};
     const layers = [];
@@ -413,6 +519,12 @@ class VectorTileLayerManager {
     });
   }
 
+  /**
+   * 按 ID 读取单条样式图层规则。
+   *
+   * @param {string} layerId 样式图层 ID。
+   * @returns {object|undefined} 对应的样式规则，未找到时返回 `undefined`。
+   */
   getLayerStyle(layerId) {
     const runtimeLayer = this._findLayerByStyleRuleId(layerId);
     if (runtimeLayer) {
@@ -433,6 +545,13 @@ class VectorTileLayerManager {
     return this._pickRegistry?.resolve(picked);
   }
 
+  /**
+   * 将传入字段浅合并到指定要素的运行时状态。
+   *
+   * @param {VectorTileFeatureStateTarget} target 目标要素。
+   * @param {object} state 要设置的状态字段，必须是普通对象。
+   * @returns {boolean} 状态发生变化时返回 `true`，否则返回 `false`。
+   */
   setFeatureState(target, state) {
     const normalizedTarget = validateFeatureStateTarget(target);
     if (!CommonUtils.isPlainObject(state)) {
@@ -444,6 +563,12 @@ class VectorTileLayerManager {
     return runtimeLayer?.setFeatureState(normalizedTarget, state) ?? false;
   }
 
+  /**
+   * 读取指定要素的运行时状态。
+   *
+   * @param {VectorTileFeatureStateTarget} target 目标要素。
+   * @returns {object} 状态的浅拷贝，无对应图层或状态时返回空对象。
+   */
   getFeatureState(target) {
     const normalizedTarget = validateFeatureStateTarget(target);
     const runtimeLayer = this._findRuntimeLayerBySource(
@@ -452,6 +577,13 @@ class VectorTileLayerManager {
     return runtimeLayer?.getFeatureState(normalizedTarget) ?? {};
   }
 
+  /**
+   * 删除指定要素的单个状态字段或全部状态。
+   *
+   * @param {VectorTileFeatureStateTarget} target 目标要素。
+   * @param {string} [key] 要删除的非空字段名，省略时删除该要素的全部状态。
+   * @returns {boolean} 实际删除状态时返回 `true`，否则返回 `false`。
+   */
   removeFeatureState(target, key) {
     const normalizedTarget = validateFeatureStateTarget(target);
     if (key !== undefined && (typeof key !== "string" || key.length === 0)) {
@@ -463,6 +595,14 @@ class VectorTileLayerManager {
     return runtimeLayer?.removeFeatureState(normalizedTarget, key) ?? false;
   }
 
+  /**
+   * 更新单条样式规则，并按变更内容选择原地更新或重建路径。
+   *
+   * @param {string} layerId 要更新的样式图层 ID。
+   * @param {object} newStyle 样式补丁或完整的替换规则。
+   * @param {boolean} [merged=true] 为 `true` 时递归合并对象字段，为 `false` 时整体替换规则。
+   * @returns {boolean} 找到规则并完成更新处理时返回 `true`，未找到时返回 `false`。样式无变化时也返回 `true`。
+   */
   setLayerStyle(layerId, newStyle, merged = true) {
     const runtimeLayer = this._findLayerByStyleRuleId(layerId);
     if (!runtimeLayer) {
@@ -544,6 +684,12 @@ class VectorTileLayerManager {
       );
   }
 
+  /**
+   * 注册或替换命名图标，并同步到已有的运行时图层。
+   *
+   * @param {string} name 样式 `icon-image` 引用的图标名。
+   * @param {string|HTMLImageElement|HTMLCanvasElement} image 图标 URL、图像或画布。
+   */
   registerIconImage(name, image) {
     this._iconImages[name] = image;
     for (let i = 0; i < this._vectorTileLayers.length; ++i) {
@@ -551,10 +697,17 @@ class VectorTileLayerManager {
     }
   }
 
+  /**
+   * 读取指定名称的图标资源。
+   *
+   * @param {string} name 图标注册名。
+   * @returns {string|HTMLImageElement|HTMLCanvasElement|undefined} 对应的图标资源，未找到时返回 `undefined`。
+   */
   getIconImage(name) {
     return this._iconImages[name];
   }
 
+  /** 清除运行时图层和共享 PBF 缓存，并使四叉树瓦片失效。 */
   clearCache() {
     for (let i = 0; i < this._vectorTileLayers.length; ++i) {
       this._vectorTileLayers.get(i).clearCache(false);
@@ -563,6 +716,7 @@ class VectorTileLayerManager {
     this._quadtreePrimitive.invalidateAllTiles();
   }
 
+  /** 清除所有数据源共享的 PBF 缓存。 */
   clearPbfCache() {
     this._pbfCache.clear();
   }

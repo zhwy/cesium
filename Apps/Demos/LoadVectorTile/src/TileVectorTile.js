@@ -5,6 +5,9 @@ import VectorTileCoverageState from "./VectorTileCoverageState.js";
 /**
  * 矢量瓦片栈中与 Cesium `TileImagery` 对应的关联对象，
  * 用于把一个地形四叉树瓦片与其当前使用的矢量瓦片连接起来。
+ *
+ * @constructor
+ * @param {object} vectorTile 关联的矢量瓦片。
  */
 function TileVectorTile(vectorTile) {
   this.readyVectorTile = undefined;
@@ -27,7 +30,8 @@ TileVectorTile.prototype.freeResources = function () {
 /**
  * 推进当前实例的加载状态机。
  *
- * @param {Tile} tile 当前实例所属的四叉树瓦片。
+ * @private
+ * @param {QuadtreeTile} tile 当前实例所属的四叉树瓦片。
  * @param {FrameState} frameState 当前帧状态。
  * @param {boolean} skipLoading 是否跳过新的加载动作，例如发起请求或创建纹理。
  *                  即使为 `true`，也仍会同步推进那些已经基本就绪的祖先瓦片状态。
