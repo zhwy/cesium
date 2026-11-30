@@ -309,7 +309,7 @@ function validateVectorStyleExpression(expression, path, allowConfig) {
     }
     if (!allowConfig) {
       throw new Error(
-        `${path} cannot use config outside fill paint.fill-color.`,
+        `${path} cannot use config outside supported paint color fields.`,
       );
     }
     return;

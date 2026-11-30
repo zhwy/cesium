@@ -243,7 +243,7 @@ test("fill 与 outline 颜色/状态独立，外环与洞拾取同一要素，�
         "case",
         ["boolean", ["feature-state", "hover"], false],
         "#ffffffff",
-        "#0000ffff",
+        ["coalesce", ["config", "outline"], "#0000ffff"],
       ],
       "fill-outline-width": 2,
     },
@@ -251,11 +251,13 @@ test("fill 与 outline 颜色/状态独立，外环与洞拾取同一要素，�
   prepare(layer, rule);
   const registry = new VectorTilePickRegistry();
   const store = new VectorTileFeatureStateStore();
+  const styleConfig = new Map([["outline", "blue"]]);
   const vectorTile = { x: 1, y: 2, level: 4, primitives: {}, buckets: {} };
   const bucket = createPrimitiveBucket(layer, rule, 4, {
     allowPicking: true,
     featureTable: layer.features,
     featureStateStore: store,
+    styleConfig,
     vectorTile,
     sourceId: "source",
     pickRegistry: registry,
@@ -271,6 +273,17 @@ test("fill 与 outline 颜色/状态独立，外环与洞拾取同一要素，�
   assert.equal(material(outline, 0).width, 2);
   assert.equal(material(outline, 0).color.blue, 1);
   assert.equal(material(outline, 0).color.red, 0);
+  styleConfig.set("outline", "red");
+  assert.equal(
+    bucket.applyConfigColors({
+      configRevision: 1,
+      configColorRevisions: new Map([["paint.fill-outline-color", 1]]),
+    }),
+    true,
+  );
+  assert.equal(material(outline, 0).color.red, 1);
+  assert.equal(material(outline, 0).color.blue, 0);
+  assert.equal(material(bucket.primitives[0], 0).color.red, 0);
   const ids = [0, 1].map(
     (i) =>
       registry.resolve(
@@ -281,6 +294,7 @@ test("fill 与 outline 颜色/状态独立，外环与洞拾取同一要素，�
   store.set({ sourceLayer: "road", id: 8 }, { hover: true });
   bucket.applyFeatureState({ sourceLayer: "road", id: 8 });
   assert.equal(material(outline, 0).color.red, 1);
+  assert.equal(material(outline, 0).color.green, 1);
   assert.equal(material(bucket.primitives[0], 0).color.red, 0);
   bucket.destroy();
 

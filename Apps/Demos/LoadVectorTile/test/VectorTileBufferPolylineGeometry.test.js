@@ -321,15 +321,17 @@ test("颜色原地更新和 feature-state 只影响对应片段", () => {
         "case",
         ["boolean", ["feature-state", "hover"], false],
         "#ffffffff",
-        "#ff0000ff",
+        ["config", "theme"],
       ],
     },
   });
   prepare(layer, rule);
   const store = new VectorTileFeatureStateStore();
+  const styleConfig = new Map([["theme", "red"]]);
   const bucket = createPrimitiveBucket(layer, rule, 4, {
     featureTable: layer.features,
     featureStateStore: store,
+    styleConfig,
   });
   fillAll(bucket);
   assert.ok(bucket.getFeatureStateKeys().length > 0);
@@ -341,7 +343,17 @@ test("颜色原地更新和 feature-state 只影响对应片段", () => {
       .get(i, new BufferPolyline())
       .getMaterial(new BufferPolylineMaterial()).color;
   assert.equal(colorOf(0).green, 1);
-  assert.equal(colorOf(2).green, 0);
+  assert.equal(colorOf(2).red, 1);
+  styleConfig.set("theme", "blue");
+  const state = {
+    configRevision: 1,
+    configColorRevisions: new Map([["paint.line-color", 1]]),
+  };
+  assert.equal(bucket.applyConfigColors(state), true);
+  assert.equal(colorOf(0).green, 1);
+  assert.equal(colorOf(2).red, 0);
+  assert.equal(colorOf(2).blue, 1);
+  assert.equal(bucket.primitives[0].setColor(2, colorOf(2), true), false);
   bucket.destroy();
 });
 

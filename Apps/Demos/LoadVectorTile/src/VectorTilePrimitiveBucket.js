@@ -3,6 +3,8 @@ import VectorTileStyleExpressionUtils from "./VectorTileStyleExpressionUtils.js"
 import VectorTileFeatureStateUtils from "./VectorTileFeatureStateUtils.js";
 import VectorTileBucketFallbackReason from "./VectorTileBucketFallbackReason.js";
 
+const CONFIG_COLOR_BATCH_SIZE = 32;
+
 const COLOR_ROLE_PROPERTIES = Object.freeze({
   line: { property: "line-color", fallback: "#ffff00ff" },
   "packed-line": { property: "line-color", fallback: "#ffff00ff" },
@@ -27,6 +29,7 @@ function VectorTilePrimitiveBucket(styleRule, options = {}) {
   this.bucketRevision = options.bucketRevision ?? 0;
   this.appliedStyleRevision = options.styleRevision ?? 0;
   this.appliedPointStyleRevision = this.appliedStyleRevision;
+  this.appliedConfigRevision = options.configRevision ?? 0;
   this.pendingStyleRevision = undefined;
   this.pendingStylePlan = undefined;
   this.pendingReplacement = undefined;
@@ -258,6 +261,9 @@ VectorTilePrimitiveBucket.prototype.applyStyle = function (
     return { fallbackReason, instanceUpdates: 0, pointUpdates: 0 };
   }
 
+  if (this.styleRule !== styleRule) {
+    this._pendingConfigColors = undefined;
+  }
   this.styleRule = styleRule;
   this._rebuildFeatureStateBindings();
   this.pendingStyleRevision = styleRevision;
@@ -355,6 +361,158 @@ VectorTilePrimitiveBucket.prototype.applyStyle = function (
     }
   }
   return { pendingReady, instanceUpdates, pointUpdates };
+};
+
+VectorTilePrimitiveBucket.prototype.applyConfigColors = function (
+  state,
+  budget,
+) {
+  const revision = state.configRevision;
+  if (this.appliedConfigRevision === revision) {
+    return true;
+  }
+
+  if (this._pendingConfigColors?.revision !== revision) {
+    const changedPaths = [];
+    for (const [path, fieldRevision] of state.configColorRevisions) {
+      if (fieldRevision > this.appliedConfigRevision) {
+        changedPaths.push(path);
+      }
+    }
+    this._pendingConfigColors = {
+      revision,
+      changedPaths,
+      recordIndex: 0,
+      instanceIndex: 0,
+      pointIndex: 0,
+    };
+  }
+
+  const progress = this._pendingConfigColors;
+  const result = this.updateConfigPrimitiveColors(progress, budget);
+  if (result !== true) {
+    if (result === VectorTileBucketFallbackReason.RENDER_STATE) {
+      this._pendingConfigColors = undefined;
+    }
+    return result;
+  }
+
+  if (this.pointCount && progress.changedPaths.length) {
+    const count =
+      this.type === "circle"
+        ? this.pointDescriptors.billboards.length
+        : this.pointDescriptors.labels.length;
+    while (progress.pointIndex < count) {
+      if (budget && budget.remainingMs <= 0) {
+        return false;
+      }
+      const start = budget && performance.now();
+      const end = Math.min(
+        progress.pointIndex + CONFIG_COLOR_BATCH_SIZE,
+        count,
+      );
+      this.updatePointDescriptors(
+        this.styleRule,
+        this.appliedStyleRevision,
+        progress,
+        progress.pointIndex,
+        end,
+      );
+      progress.pointIndex = end;
+      if (budget) {
+        budget.remainingMs -= performance.now() - start;
+      }
+    }
+    const pointBucket = this._vectorTile?.pointBuckets?.[this.id];
+    if (pointBucket?.descriptors === this.pointDescriptors) {
+      pointBucket.configRevision = revision;
+      pointBucket.configPropertyRevisions ??= new Map();
+      for (const property of this.getPointUpdateProperties(progress)) {
+        pointBucket.configPropertyRevisions.set(property, revision);
+      }
+    }
+  }
+
+  this.appliedConfigRevision = revision;
+  this._pendingConfigColors = undefined;
+  return true;
+};
+
+VectorTilePrimitiveBucket.prototype.updateConfigPrimitiveColors = function (
+  progress,
+  budget,
+) {
+  while (progress.recordIndex < this.primitiveRecords.length) {
+    const record = this.primitiveRecords[progress.recordIndex];
+    const buffer = record.role.startsWith("buffer-");
+    const role = buffer ? record.role.slice("buffer-".length) : record.role;
+    const colorStyle = COLOR_ROLE_PROPERTIES[role];
+    if (
+      !colorStyle ||
+      !progress.changedPaths.includes(`paint.${colorStyle.property}`)
+    ) {
+      progress.recordIndex++;
+      continue;
+    }
+
+    const primitive = record.primitive;
+    if (!primitive.ready || (budget && budget.remainingMs <= 0)) {
+      return false;
+    }
+    const indices = record.instanceFeatureIndices;
+    const started = budget && performance.now();
+    const end = Math.min(
+      progress.instanceIndex + CONFIG_COLOR_BATCH_SIZE,
+      indices.length,
+    );
+    let writes = 0;
+    let result = true;
+    const first = progress.instanceIndex;
+    for (; progress.instanceIndex < end; ++progress.instanceIndex) {
+      const index = progress.instanceIndex;
+      const feature = this._featureTable[indices[index]];
+      const color = VectorTileBucketUtils.evaluateColorStyleValue(
+        this.styleRule.paint?.[colorStyle.property],
+        feature,
+        this.buildZoom,
+        colorStyle.fallback,
+        {
+          state: this._getFeatureStateForFeature(feature),
+          config: this._styleConfig,
+        },
+      );
+      if (primitive.appearance?.translucent === false && color.alpha < 1) {
+        result = VectorTileBucketFallbackReason.RENDER_STATE;
+        break;
+      }
+      writes += Number(
+        buffer
+          ? primitive.setColor(index, color, true)
+          : VectorTileBucketUtils.writeInstanceColor(
+              primitive.getGeometryInstanceAttributes(index),
+              color,
+              true,
+            ),
+      );
+    }
+    if (budget) {
+      budget.remainingMs -= performance.now() - started;
+    }
+    const prefix = role === "fill" ? "configFillColor" : "configLineColor";
+    this._diagnostics?.increment(
+      `${prefix}Evaluations`,
+      progress.instanceIndex - first + Number(result !== true),
+    );
+    this._diagnostics?.increment(`${prefix}Writes`, writes);
+    if (result !== true) {
+      return result;
+    }
+    if (progress.instanceIndex === indices.length) {
+      progress.recordIndex++;
+      progress.instanceIndex = 0;
+    }
+  }
+  return true;
 };
 
 VectorTilePrimitiveBucket.prototype._rebuildFeatureStateBindings = function () {
@@ -533,6 +691,7 @@ VectorTilePrimitiveBucket.storeVectorTileBucket = function (
       descriptors: bucket.pointDescriptors,
       pickContext,
       styleRevision: bucket.appliedStyleRevision,
+      configRevision: bucket.appliedConfigRevision,
     };
   }
   return true;

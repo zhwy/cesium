@@ -129,6 +129,7 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
         zoom,
         this._allowPicking,
         featureIndex,
+        this._styleConfig,
       );
       if (labelOptions) {
         this.addLabelDescriptor(labelOptions, featureIndex);
@@ -172,7 +173,13 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
     return properties;
   }
 
-  updatePointDescriptors(styleRule, _styleRevision, plan) {
+  updatePointDescriptors(
+    styleRule,
+    _styleRevision,
+    plan,
+    start = 0,
+    end = this.pointDescriptors.labels.length,
+  ) {
     const updateFill = doesPlanChangeProperty(plan, "paint.text-color");
     const updateOutline = doesPlanChangeProperty(plan, "paint.text-halo-color");
     const updateBackground = doesPlanChangeProperty(
@@ -190,10 +197,13 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
     }
 
     const visible = styleRule.visibility !== false;
-    for (const descriptor of this.pointDescriptors.billboards) {
-      descriptor.show = visible;
+    if (updateVisibility) {
+      for (const descriptor of this.pointDescriptors.billboards) {
+        descriptor.show = visible;
+      }
     }
-    for (const descriptor of this.pointDescriptors.labels) {
+    for (let i = start; i < end; ++i) {
+      const descriptor = this.pointDescriptors.labels[i];
       const feature = this._featureTable[descriptor._vectorTileFeatureIndex];
       if (updateFill) {
         descriptor.fillColor = VectorTileBucketUtils.evaluateColorStyleValue(
@@ -201,6 +211,7 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
           feature,
           this.buildZoom,
           "#ffffffff",
+          { config: this._styleConfig },
         );
       }
       if (updateOutline) {
@@ -209,6 +220,7 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
           feature,
           this.buildZoom,
           "#000000ff",
+          { config: this._styleConfig },
         );
       }
       if (updateBackground) {
@@ -216,6 +228,8 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
           styleRule.paint?.["text-background-color"],
           feature,
           this.buildZoom,
+          undefined,
+          this._styleConfig,
         );
         descriptor.showBackground =
           defined(backgroundColorValue) && backgroundColorValue !== "";
@@ -224,11 +238,14 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
           "#00000000",
         );
       }
-      descriptor.show = visible;
+      if (updateVisibility) {
+        descriptor.show = visible;
+      }
     }
     return (
-      this.pointDescriptors.billboards.length +
-      this.pointDescriptors.labels.length
+      end -
+      start +
+      (updateVisibility ? this.pointDescriptors.billboards.length : 0)
     );
   }
 }
@@ -252,13 +269,14 @@ function resolveVectorTileIconResource(iconImage, registry = {}) {
   return iconImage;
 }
 
-function evaluateSymbolStyleValue(value, metadata, zoom, fallback) {
+function evaluateSymbolStyleValue(value, metadata, zoom, fallback, config) {
   return VectorTileStyleExpressionUtils.evaluateVectorStyleValue(
     value,
     metadata,
     {
       zoom,
       level: zoom,
+      config,
     },
     fallback,
   );
@@ -381,6 +399,7 @@ function createLabelOptions(
   zoom,
   allowPicking,
   featureIndex,
+  config,
 ) {
   const textValue = evaluateSymbolStyleValue(
     styleRule.layout?.["text-field"],
@@ -407,6 +426,8 @@ function createLabelOptions(
     styleRule.paint?.["text-background-color"],
     metadata,
     zoom,
+    undefined,
+    config,
   );
   const anchorValue = evaluateSymbolStyleValue(
     styleRule.layout?.["text-anchor"],
@@ -424,12 +445,14 @@ function createLabelOptions(
       metadata,
       zoom,
       "#ffffffff",
+      { config },
     ),
     outlineColor: VectorTileBucketUtils.evaluateColorStyleValue(
       styleRule.paint?.["text-halo-color"],
       metadata,
       zoom,
       "#000000ff",
+      { config },
     ),
     outlineWidth,
     style: outlineWidth > 0 ? LabelStyle.FILL_AND_OUTLINE : LabelStyle.FILL,

@@ -166,12 +166,13 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
         nextPointEntries.set(pointKey, {
           pointBucket,
           styleRevision: pointBucket.styleRevision ?? 0,
+          configRevision: pointBucket.configRevision ?? 0,
         });
       }
     }
 
     for (const [pointKey, pointEntry] of nextPointEntries) {
-      const { pointBucket, styleRevision } = pointEntry;
+      const { pointBucket, styleRevision, configRevision } = pointEntry;
       const committedEntry = state.committedPointEntries.get(pointKey);
       if (!committedEntry || !sharedPointCollections.hasTileEntries(pointKey)) {
         sharedPointCollections.addTileEntries(
@@ -186,11 +187,27 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
           pointBucket.descriptors,
           pointBucket.pickContext,
         );
-      } else if (committedEntry.styleRevision !== styleRevision) {
+      } else if (
+        committedEntry.styleRevision !== styleRevision ||
+        committedEntry.configRevision !== configRevision
+      ) {
+        const properties = new Set(
+          committedEntry.styleRevision !== styleRevision
+            ? pointBucket.updateProperties
+            : undefined,
+        );
+        for (const [
+          property,
+          revision,
+        ] of pointBucket.configPropertyRevisions ?? []) {
+          if (revision > committedEntry.configRevision) {
+            properties.add(property);
+          }
+        }
         sharedPointCollections.updateTileEntries?.(
           pointKey,
           pointBucket.descriptors,
-          pointBucket.updateProperties,
+          [...properties],
         );
       }
     }

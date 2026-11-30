@@ -77,7 +77,10 @@ class VectorTileBufferPolylineBucket extends VectorTilePrimitiveBucket {
       feature,
       this.buildZoom,
       FALLBACK_LINE_COLOR,
-      { state: this._getFeatureStateForFeature(feature) },
+      {
+        state: this._getFeatureStateForFeature(feature),
+        config: this._styleConfig,
+      },
     );
   }
 
@@ -131,7 +134,10 @@ class VectorTileBufferPolylineBucket extends VectorTilePrimitiveBucket {
         feature,
         this.buildZoom,
         binding.fallback,
-        { state: this._getFeatureStateForFeature(feature) },
+        {
+          state: this._getFeatureStateForFeature(feature),
+          config: this._styleConfig,
+        },
       ),
     );
   }

@@ -186,12 +186,11 @@ test("可见瓦片分帧更新，缓存、新建及 replacement 提交前使用�
   // 一组求色耗尽共享预算。精确控制仍在填充的瓦片已经写过哪些实例。
   let clock = 0;
   t.mock.method(performance, "now", () => clock);
-  const evaluate = visible.buckets.land._evaluateFillColor.bind(
-    visible.buckets.land,
-  );
-  t.mock.method(visible.buckets.land, "_evaluateFillColor", (...args) => {
+  const visiblePrimitive = visible.buckets.land.primitives[0];
+  const setColor = visiblePrimitive.setColor.bind(visiblePrimitive);
+  t.mock.method(visiblePrimitive, "setColor", (...args) => {
     clock += 0.25;
-    return evaluate(...args);
+    return setColor(...args);
   });
   const arrivingPrimitive = arriving.buckets.land.primitives[0];
   const add = arrivingPrimitive.collection.add.bind(

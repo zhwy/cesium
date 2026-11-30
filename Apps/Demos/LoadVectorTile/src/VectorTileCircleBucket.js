@@ -72,6 +72,7 @@ class VectorTileCircleBucket extends VectorTilePrimitiveBucket {
         this._imageCache,
         this._allowPicking,
         featureIndex,
+        this._styleConfig,
       );
       if (!billboardOptions) {
         continue;
@@ -113,7 +114,13 @@ class VectorTileCircleBucket extends VectorTilePrimitiveBucket {
     return properties;
   }
 
-  updatePointDescriptors(styleRule, _styleRevision, plan) {
+  updatePointDescriptors(
+    styleRule,
+    _styleRevision,
+    plan,
+    start = 0,
+    end = this.pointDescriptors.billboards.length,
+  ) {
     const updateFill = doesPlanChangeProperty(plan, "paint.circle-color");
     const updateOutline = doesPlanChangeProperty(
       plan,
@@ -124,7 +131,8 @@ class VectorTileCircleBucket extends VectorTilePrimitiveBucket {
       return 0;
     }
 
-    for (const descriptor of this.pointDescriptors.billboards) {
+    for (let i = start; i < end; ++i) {
+      const descriptor = this.pointDescriptors.billboards[i];
       const feature = this._featureTable[descriptor._vectorTileFeatureIndex];
       if (updateFill || updateOutline) {
         const fillColor = evaluateCircleColorValue(
@@ -133,6 +141,7 @@ class VectorTileCircleBucket extends VectorTilePrimitiveBucket {
           feature,
           this.buildZoom,
           DEFAULT_CIRCLE_COLOR,
+          this._styleConfig,
         );
         const outlineColor = evaluateCircleColorValue(
           styleRule.paint?.["circle-outline-color"],
@@ -140,6 +149,7 @@ class VectorTileCircleBucket extends VectorTilePrimitiveBucket {
           feature,
           this.buildZoom,
           "",
+          this._styleConfig,
         );
         const outlineWidth = normalizeOutlineWidth(
           Number(
@@ -159,19 +169,28 @@ class VectorTileCircleBucket extends VectorTilePrimitiveBucket {
           outlineWidth,
         );
       }
-      descriptor.show = styleRule.visibility !== false;
+      if (updateVisibility) {
+        descriptor.show = styleRule.visibility !== false;
+      }
     }
-    return this.pointDescriptors.billboards.length;
+    return end - start;
   }
 }
 
-function evaluateCircleStyleValue(primaryValue, aliasValue, metadata, zoom) {
+function evaluateCircleStyleValue(
+  primaryValue,
+  aliasValue,
+  metadata,
+  zoom,
+  config,
+) {
   return VectorTileStyleExpressionUtils.evaluateVectorStyleValue(
     defined(primaryValue) ? primaryValue : aliasValue,
     metadata,
     {
       zoom,
       level: zoom,
+      config,
     },
   );
 }
@@ -182,12 +201,14 @@ function evaluateCircleColorValue(
   metadata,
   zoom,
   fallback,
+  config,
 ) {
   const color = evaluateCircleStyleValue(
     primaryValue,
     aliasValue,
     metadata,
     zoom,
+    config,
   );
   return typeof color === "string" && color.length > 0 ? color : fallback;
 }
@@ -324,6 +345,7 @@ function createCircleBillboardOptions(
   imageCache,
   allowPicking,
   featureIndex,
+  config,
 ) {
   const pixelSize = resolveCirclePixelSize(styleRule, metadata, zoom);
   if (!Number.isFinite(pixelSize) || pixelSize <= 0) {
@@ -336,6 +358,7 @@ function createCircleBillboardOptions(
     metadata,
     zoom,
     DEFAULT_CIRCLE_COLOR,
+    config,
   );
   const outlineColor = evaluateCircleColorValue(
     styleRule.paint?.["circle-outline-color"],
@@ -343,6 +366,7 @@ function createCircleBillboardOptions(
     metadata,
     zoom,
     "",
+    config,
   );
   const outlineWidth = normalizeOutlineWidth(
     Number(

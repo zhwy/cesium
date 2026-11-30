@@ -19,21 +19,37 @@ import VectorTileStyleUtils from "../src/VectorTileStyleUtils.js";
     layout: { example: ["literal", ["config", "ignored"]] },
   };
   const document = { sources: { demo: { type: "vector" } }, layers: [layer] };
-  const style = VectorTileStyleUtils.normalizeStyleDocument(document);
-  const projection =
-    VectorTilePropertyProjectionUtils.createVectorTilePropertyProjections(
-      style,
-    ).plots;
-  assert.deepEqual(projection.properties, ["plot_id"]);
-  assert.equal(projection.pick.enabled, false);
-  assert.deepEqual(style.layers[0].paint["fill-color"], expression);
+  for (const [type, properties] of [
+    ["fill", ["fill-color", "fill-outline-color"]],
+    ["line", ["line-color"]],
+    ["circle", ["circle-color", "circle-outline-color"]],
+    ["symbol", ["text-color", "text-halo-color", "text-background-color"]],
+  ]) {
+    for (const property of properties) {
+      const style = VectorTileStyleUtils.normalizeStyleDocument({
+        ...document,
+        layers: [{ ...layer, type, paint: { [property]: expression } }],
+      });
+      const projection =
+        VectorTilePropertyProjectionUtils.createVectorTilePropertyProjections(
+          style,
+        ).plots;
+      assert.deepEqual(projection.properties, ["plot_id"]);
+      assert.equal(projection.pick.enabled, false);
+      assert.deepEqual(
+        JSON.parse(JSON.stringify(style)).layers[0].paint[property],
+        expression,
+      );
+      assert.deepEqual(style.layers[0].layout.example, layer.layout.example);
+    }
+  }
 
   for (const [patch, path] of [
     [{ filter: expression }, /filter\[1\]\[2\]/],
     [{ layout: { color: expression } }, /layout\.color\[1\]\[2\]/],
     [
-      { paint: { "fill-outline-color": expression } },
-      /paint\.fill-outline-color\[1\]\[2\]/,
+      { paint: { "fill-outline-width": expression } },
+      /paint\.fill-outline-width\[1\]\[2\]/,
     ],
     [{ type: "line" }, /paint\.fill-color\[1\]\[2\]/],
     [

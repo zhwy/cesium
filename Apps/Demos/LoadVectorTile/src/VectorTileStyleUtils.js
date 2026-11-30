@@ -5,18 +5,19 @@ import VectorTileGeometryPlacementUtils from "./VectorTileGeometryPlacementUtils
 import VectorTileStyleUpdateType from "./VectorTileStyleUpdateType.js";
 
 const VALID_LAYER_TYPES = new Set(["fill", "line", "symbol", "circle"]);
-const SUPPORTED_COLOR_PROPERTIES = Object.freeze({
-  line: new Set(["line-color"]),
-  fill: new Set(["fill-color", "fill-outline-color"]),
-  circle: new Set(["circle-color", "circle-outline-color"]),
-  symbol: new Set(["text-color", "text-halo-color", "text-background-color"]),
-});
 const DEFAULT_STYLE_ZOOM_TILE_WIDTH = 512;
 const WEB_MERCATOR_EQUATORIAL_RADIUS = 6378137.0;
 const WEB_MERCATOR_CIRCUMFERENCE =
   2.0 * Math.PI * WEB_MERCATOR_EQUATORIAL_RADIUS;
 
 class VectorTileStyleUtils {
+  static colorProperties = Object.freeze({
+    line: new Set(["line-color"]),
+    fill: new Set(["fill-color", "fill-outline-color"]),
+    circle: new Set(["circle-color", "circle-outline-color"]),
+    symbol: new Set(["text-color", "text-halo-color", "text-background-color"]),
+  });
+
   static areStyleValuesEqual(left, right) {
     if (left === right) {
       return true;
@@ -86,7 +87,8 @@ class VectorTileStyleUtils {
       };
     }
 
-    const colorProperties = SUPPORTED_COLOR_PROPERTIES[nextLayer?.type];
+    const colorProperties =
+      VectorTileStyleUtils.colorProperties[nextLayer?.type];
     const supportsInPlace =
       previousLayer?.type === nextLayer?.type &&
       changedPaths.every(
@@ -317,7 +319,8 @@ function validateStyleObjectExpressions(styleObject, layerId, scope, type) {
       VectorTileStyleExpressionUtils.validateVectorStyleExpression(
         value,
         path,
-        type === "fill" && scope === "paint" && field === "fill-color",
+        scope === "paint" &&
+          VectorTileStyleUtils.colorProperties[type]?.has(field),
       );
     } else {
       validateNoConfig(value, path);

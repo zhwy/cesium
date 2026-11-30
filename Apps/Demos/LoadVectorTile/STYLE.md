@@ -455,7 +455,18 @@ terrain: {
 
 `manager.setConfigProperty(key, value): boolean` 可以在加载样式前设置配置。配置键是非空字符串，值接受 JSON 字面量，包括有限数值、字符串、布尔值、`null`、数组和普通对象。首次设置或内容变化时返回 `true`，内容相同时返回 `false`。无效输入会抛出错误。数组和对象按不可变快照保存，后续修改传入值不会改变已设置的配置。
 
-在普通填充和 BufferPolygon 填充的 `paint.fill-color` 中，用 `["config", "key"]` 读取配置。缺失的键返回 `null`。数组保留顺序、长度和重复项，`in` 按原类型判断成员关系，例如数字 `7` 与字符串 `"7"` 分别匹配。传入空数组可清空名单。
+以下 `paint` 字段可以用 `["config", "key"]` 读取共享配置。
+
+| 图层     | 字段                                                     |
+| -------- | -------------------------------------------------------- |
+| `fill`   | `fill-color`、`fill-outline-color`                       |
+| `line`   | `line-color`                                             |
+| `circle` | `circle-color`、`circle-outline-color`                   |
+| `symbol` | `text-color`、`text-halo-color`、`text-background-color` |
+
+普通线的 `line-color` 使用配置表达式时，沿用 packed 回退到 instances 的规则。启用 Buffer 的线继续使用 BufferPolyline。
+
+缺失的键返回 `null`。数组保留顺序、长度和重复项，`in` 按原类型判断成员关系，例如数字 `7` 与字符串 `"7"` 分别匹配。传入空数组可清空名单。
 
 ```js
 const fillColor = [

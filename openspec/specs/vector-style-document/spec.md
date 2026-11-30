@@ -490,9 +490,16 @@ The vector tile style system SHALL use normalized style documents as the source 
 - **WHEN** 图层从省略 useBufferPrimitive 更新为显式 false 且其他字段不变
 - **THEN** 系统按规范化后的相同样式处理，不触发额外重建
 
-### Requirement: 填充色可以读取运行时样式配置
+### Requirement: 图层颜色可以读取运行时样式配置
 
-`fill` 图层的 `paint.fill-color` SHALL 支持 `["config", "key"]` 作为独立值或嵌套表达式。它 SHALL 从当前 manager 的运行时配置读取原类型值，缺失时返回 `null`。配置键 MUST 是非空字符串字面量。样式快照和序列化结果 SHALL 只包含取值表达式。
+下列 `paint` 字段 SHALL 支持 `["config", "key"]` 作为独立值或嵌套表达式：
+
+- `fill` 的 `fill-color`、`fill-outline-color`
+- `line` 的 `line-color`
+- `circle` 的 `circle-color`、`circle-outline-color`
+- `symbol` 的 `text-color`、`text-halo-color`、`text-background-color`
+
+表达式 SHALL 从当前 manager 的运行时配置读取原类型值，缺失时返回 `null`。配置键 MUST 是非空字符串字面量。样式快照和序列化结果 SHALL 只包含取值表达式。
 
 #### Scenario: 组合属性读取与成员判断
 
@@ -511,5 +518,15 @@ The vector tile style system SHALL use normalized style documents as the source 
 
 #### Scenario: 拒绝无效语法和不支持的位置
 
-- **WHEN** `config` 缺少参数、包含多余参数、使用空键或动态键，或者出现在 `fill-color` 之外的样式字段
+- **WHEN** `config` 缺少参数、包含多余参数、使用空键或动态键，或者出现在上述颜色字段以外的位置
 - **THEN** 样式校验 SHALL 拒绝输入并指出表达式所在路径
+
+#### Scenario: 多类图层在建桶时读取同一个配置
+
+- **WHEN** 调用方在加载样式前设置主题色，面轮廓、线、圆点和文字颜色表达式均引用该键
+- **THEN** 各图层的首次建桶 SHALL 使用该主题色以及各字段原有的回退规则
+
+#### Scenario: 线颜色表达式遵循渲染后端选择
+
+- **WHEN** 一个未启用 `useBufferPrimitive` 的线图层所在 source 使用 `renderBackend: "packed"`，且 `line-color` 使用 `config` 表达式
+- **THEN** 系统 SHALL 沿用表达式线的实例后端回退规则

@@ -119,6 +119,54 @@ for (const replaceStyle of [false, true]) {
 }
 
 {
+  let renders = 0;
+  const manager = new VectorTileLayerManager({
+    scene: { requestRender: () => renders++ },
+  });
+  manager.setStyle({
+    sources: { demo: { type: "vector", url: "/{z}/{x}/{y}.pbf" } },
+    layers: [
+      {
+        id: "fill",
+        type: "fill",
+        source: "demo",
+        sourceLayer: "features",
+        paint: {
+          "fill-color": ["config", "theme"],
+          "fill-outline-color": ["config", "outline"],
+        },
+      },
+      {
+        id: "line",
+        type: "line",
+        source: "demo",
+        sourceLayer: "features",
+        paint: { "line-color": ["config", "theme"] },
+      },
+    ],
+  });
+  const layer = manager.vectorTileLayers.get(0);
+  const fill = layer.getStyleLayerState("fill");
+  const line = layer.getStyleLayerState("line");
+  const initialRenders = renders;
+  manager.setConfigProperty("unreferenced", "red");
+  assert.equal(renders, initialRenders);
+  manager.setConfigProperty("theme", "red");
+  assert.equal(manager.setConfigProperty("theme", "red"), false);
+  manager.setConfigProperty("outline", "blue");
+  assert.equal(renders, initialRenders + 2);
+  assert.equal(fill.configRevision, 2);
+  assert.equal(line.configRevision, 1);
+  assert.deepEqual(
+    [...fill.configColorRevisions],
+    [
+      ["paint.fill-color", 1],
+      ["paint.fill-outline-color", 2],
+    ],
+  );
+}
+
+{
   const provider = createProviderStub("land", [
     createFillRule("land-fill", "land"),
   ]);

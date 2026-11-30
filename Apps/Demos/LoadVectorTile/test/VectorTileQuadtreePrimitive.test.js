@@ -42,7 +42,24 @@ const createSharedPointEntryKey =
   assert.deepEqual(sharedPointCollections.adds, [entryKey, entryKey]);
   assert.deepEqual(sharedPointCollections.updates, []);
   assert.equal(sharedPointCollections.entries.has(entryKey), true);
-  console.log("✓ shared point buckets honor frame style zoom visibility");
+  const pointBucket = tile.pointBuckets.labels;
+  pointBucket.styleRevision = 2;
+  pointBucket.updateProperties = ["show"];
+  pointBucket.configRevision = 2;
+  pointBucket.configPropertyRevisions = new Map([
+    ["fillColor", 1],
+    ["outlineColor", 2],
+  ]);
+  primitive._syncLayerPointCollections(layer, state, 3);
+  assert.deepEqual(sharedPointCollections.updates, [
+    { tileKey: entryKey, properties: ["show", "fillColor", "outlineColor"] },
+  ]);
+  assert.deepEqual(sharedPointCollections.adds, [entryKey, entryKey]);
+  primitive._syncLayerPointCollections(layer, state, 3);
+  assert.equal(sharedPointCollections.updates.length, 1);
+  console.log(
+    "✓ shared point buckets honor frame style zoom visibility and config revisions",
+  );
 }
 
 {

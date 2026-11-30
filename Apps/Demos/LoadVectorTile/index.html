@@ -49,7 +49,8 @@
       #pickPanel {
         position: absolute;
         top: 10px;
-        left: 170px;
+        left: 50%;
+        transform: translateX(-50%);
         z-index: 99;
         width: 320px;
         max-height: 60%;
@@ -102,7 +103,7 @@
 
       #bufferValidationPanel {
         position: absolute;
-        top: 140px;
+        top: 180px;
         left: 10px;
         z-index: 99;
         width: 350px;
@@ -140,6 +141,7 @@
       <button id="btnInstances" class="active">instances（可拾取）</button>
       <button id="btnPacked">packed（不可拾取）</button>
       <button id="btnClear">清除选择</button>
+      <button id="btnPlotHighlightTest" type="button">开始高亮测试</button>
     </div>
     <div id="pickPanel">
       <h3>Pick 对比</h3>
@@ -270,7 +272,10 @@
           ["boolean", ["feature-state", "hover"], false],
           "#ffff00cc",
           ...(highlightPlot
-            ? ["in", ["get", "plot_id"], ["config", plotHighlightConfigKey]]
+            ? [
+                ["in", ["get", "plot_id"], ["config", plotHighlightConfigKey]],
+                "#ff0000",
+              ]
             : []),
           ["all", ["==", ["get", "bl_branch_com_no"], "8606"]],
           "rgba(129,186,255,0.5)",
@@ -293,12 +298,18 @@
           fallback,
         ];
 
-        const lineStateColor = (fallback) => [
+        const lineStateColor = (fallback, highlightPlot = false) => [
           "case",
           ["boolean", ["feature-state", "selected"], false],
           "#00ffffff",
           ["boolean", ["feature-state", "hover"], false],
           "#ffff00ff",
+          ...(highlightPlot
+            ? [
+                ["in", ["get", "plot_id"], ["config", plotHighlightConfigKey]],
+                "#0000ff",
+              ]
+            : []),
           ["all", ["==", ["get", "bl_branch_com_no"], "8606"]],
           "rgba(129,186,255,0.5)",
           ["all", ["==", ["get", "bl_branch_com_no"], "8605"]],
@@ -522,7 +533,7 @@
               minzoom: 5,
               paint: {
                 "fill-color": fillStateColor("#00ffff77", true),
-                "fill-outline-color": lineStateColor("#00ffff"),
+                "fill-outline-color": lineStateColor("#00ffff", true),
                 "fill-outline-width": 2,
               },
               terrain: {
@@ -547,10 +558,19 @@
               layout: {
                 "text-field": ["get", "plot_name"],
                 "text-font-family": "sans-serif",
-                visibility: "none",
+                visibility: "visible",
               },
               paint: {
-                "text-color": "#ffffff",
+                "text-color": [
+                  "case",
+                  [
+                    "in",
+                    ["get", "plot_id"],
+                    ["config", plotHighlightConfigKey],
+                  ],
+                  "#00ff00",
+                  "#ffffff",
+                ],
                 "text-halo-color": "#000000",
                 "text-halo-width": 3,
               },
@@ -675,18 +695,33 @@
         }
         plotHighlightTimer = window.setInterval(() => {
           const ids = new Set();
-          while (ids.size < 100_000) {
-            ids.add(6_000_000 + Math.floor(Math.random() * 2_000_000));
+          const base = Math.round(Math.random() * 3) * 1_000_000 + 4_000_000;
+          while (ids.size < 500_000) {
+            ids.add(ids.size + base);
           }
           manager.setConfigProperty(plotHighlightConfigKey, [...ids]);
         }, 5000);
+        document.getElementById("btnPlotHighlightTest").textContent =
+          "停止高亮测试";
       };
 
       window._stopTest = () => {
         window.clearInterval(plotHighlightTimer);
         plotHighlightTimer = undefined;
         manager.setConfigProperty(plotHighlightConfigKey, []);
+        document.getElementById("btnPlotHighlightTest").textContent =
+          "开始高亮测试";
       };
+
+      document
+        .getElementById("btnPlotHighlightTest")
+        .addEventListener("click", () => {
+          if (plotHighlightTimer === undefined) {
+            window._test();
+          } else {
+            window._stopTest();
+          }
+        });
 
       function updateBackendUI(backend) {
         document.getElementById("backendLabel").textContent = backend;

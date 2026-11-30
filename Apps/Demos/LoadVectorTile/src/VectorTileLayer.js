@@ -26,8 +26,6 @@ import VectorTileFeatureStateStore from "./VectorTileFeatureStateStore.js";
 import VectorTileBufferPolygonGeometry from "./VectorTileBufferPolygonGeometry.js";
 import VectorTileBufferPolylineGeometry from "./VectorTileBufferPolylineGeometry.js";
 
-const CONFIG_COLOR_PLAN = { changedPaths: ["paint.fill-color"] };
-
 const DEFAULT_OPTIONS = {
   tilingScheme: "WebMercatorTilingScheme",
   dataTypeField: "type",
@@ -801,7 +799,7 @@ class VectorTileLayer {
     );
     if (
       result.fallbackReason === VectorTileBucketFallbackReason.RENDER_STATE &&
-      styleState.configDependencies?.length &&
+      styleState.configDependencies?.size &&
       !vectorTile.bucketRebuilds?.[layerId]
     ) {
       this._markConfigColorBucketDirty(
@@ -850,10 +848,7 @@ class VectorTileLayer {
     }
     let complete = true;
     for (const [layerId, state] of this._styleLayerStates) {
-      if (
-        !state.configDependencies?.length ||
-        state.rule.visibility === false
-      ) {
+      if (!state.configDependencies?.size || state.rule.visibility === false) {
         continue;
       }
       const bucket = vectorTile.buckets?.[layerId];
@@ -867,7 +862,7 @@ class VectorTileLayer {
         complete = false;
         continue;
       }
-      const result = bucket.applyConfigColors(state.configRevision, budget);
+      const result = bucket.applyConfigColors(state, budget);
       if (result === VectorTileBucketFallbackReason.RENDER_STATE) {
         this._markConfigColorBucketDirty(vectorTile, layerId, state.revision);
       }
@@ -882,12 +877,10 @@ class VectorTileLayer {
   }
 
   _markConfigColorBucketDirty(vectorTile, layerId, revision) {
-    this._markStyleLayerBucketDirty(
-      vectorTile,
-      layerId,
-      revision,
-      CONFIG_COLOR_PLAN,
-    );
+    this._markStyleLayerBucketDirty(vectorTile, layerId, revision, {
+      type: VectorTileStyleUpdateType.REBUILD_BUCKET,
+      reason: VectorTileBucketFallbackReason.RENDER_STATE,
+    });
     this._diagnostics?.increment("styleBucketRenderStateFallbacks");
     this._diagnostics?.increment("styleBucketRebuilds");
   }
@@ -1245,17 +1238,14 @@ class VectorTileLayer {
     const state = this.getStyleLayerState(layerId);
     if (
       bucket &&
-      state.configDependencies?.length &&
+      state.configDependencies?.size &&
       bucket.appliedConfigRevision !== state.configRevision
     ) {
       if (!configBudget) {
         this._scene?.requestRender?.();
         return false;
       }
-      const result = bucket.applyConfigColors(
-        state.configRevision,
-        configBudget,
-      );
+      const result = bucket.applyConfigColors(state, configBudget);
       if (result === VectorTileBucketFallbackReason.RENDER_STATE) {
         bucket.destroy();
         rebuild.replacementBucket = undefined;
@@ -1519,13 +1509,29 @@ function createStyleLayerStates(styleDocument, previousStates) {
 }
 
 function createStyleLayerState(rule, previous) {
+  const configDependencies = new Map();
+  const configColorRevisions = new Map();
+  for (const property of VectorTileStyleUtils.colorProperties[rule.type] ??
+    []) {
+    const path = `paint.${property}`;
+    for (const key of VectorTileStyleExpressionUtils.collectVectorStyleConfigDependencies(
+      rule.paint?.[property],
+    )) {
+      if (!configDependencies.has(key)) {
+        configDependencies.set(key, []);
+      }
+      configDependencies.get(key).push(path);
+      configColorRevisions.set(
+        path,
+        previous?.configColorRevisions.get(path) ?? 0,
+      );
+    }
+  }
   return {
     revision: (previous?.revision ?? -1) + 1,
     rule,
-    configDependencies:
-      VectorTileStyleExpressionUtils.collectVectorStyleConfigDependencies(
-        rule.type === "fill" ? rule.paint?.["fill-color"] : undefined,
-      ),
+    configDependencies,
+    configColorRevisions,
     configRevision: previous?.configRevision ?? 0,
   };
 }

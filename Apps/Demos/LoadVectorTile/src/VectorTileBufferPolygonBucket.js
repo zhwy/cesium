@@ -183,7 +183,10 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
       feature,
       this.buildZoom,
       FALLBACK_OUTLINE_COLOR,
-      { state: this._getFeatureStateForFeature(feature) },
+      {
+        state: this._getFeatureStateForFeature(feature),
+        config: this._styleConfig,
+      },
     );
   }
 

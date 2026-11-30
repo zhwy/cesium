@@ -182,12 +182,15 @@ class VectorTileBufferPolylinePrimitive {
     );
   }
 
-  setColor(index, color) {
+  setColor(index, color, skipUnchanged = false) {
     if (index >= this.collection.primitiveCount) {
       return false;
     }
     const polyline = this.collection.get(index, this._polyline);
     polyline.getMaterial(this._material);
+    if (skipUnchanged && Color.equals(color, this._material.color)) {
+      return false;
+    }
     Color.clone(color, this._material.color);
     polyline.setMaterial(this._material);
     return true;

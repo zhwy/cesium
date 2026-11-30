@@ -7,10 +7,8 @@ import PolygonHierarchy from "../../../../packages/core/Source/PolygonHierarchy.
 import PolylineGeometry from "../../../../packages/core/Source/PolylineGeometry.js";
 import VectorTilePrimitiveBucket from "./VectorTilePrimitiveBucket.js";
 import VectorTileBucketUtils from "./VectorTileBucketUtils.js";
-import VectorTileBucketFallbackReason from "./VectorTileBucketFallbackReason.js";
 
 const FALLBACK_FILL_COLOR = "#ff000077";
-const CONFIG_COLOR_BATCH_SIZE = 32;
 
 /**
  * 为 `fill` 类型样式规则构建面与边界图元。
@@ -30,7 +28,6 @@ class VectorTileFillBucket extends VectorTilePrimitiveBucket {
     this._shadows = options.shadows;
     this._asynchronous = options.asynchronous ?? true;
     this._createGroundPolylinePrimitive = options.createGroundPolylinePrimitive;
-    this.appliedConfigRevision = options.configRevision ?? 0;
   }
 
   build(polygons, zoom, tileContext = {}) {
@@ -132,80 +129,6 @@ class VectorTileFillBucket extends VectorTilePrimitiveBucket {
         config: this._styleConfig,
       },
     );
-  }
-
-  applyConfigColors(revision, budget) {
-    if (this.appliedConfigRevision === revision) {
-      return true;
-    }
-    if (this._pendingConfigColors?.revision !== revision) {
-      this._pendingConfigColors = {
-        revision,
-        recordIndex: 0,
-        instanceIndex: 0,
-      };
-    }
-    const progress = this._pendingConfigColors;
-    let evaluations = 0;
-    let writes = 0;
-    let result = true;
-    while (progress.recordIndex < this.primitiveRecords.length) {
-      const record = this.primitiveRecords[progress.recordIndex];
-      const buffer = record.role === "buffer-fill";
-      if (!buffer && record.role !== "fill") {
-        progress.recordIndex++;
-        continue;
-      }
-      const primitive = record.primitive;
-      if (!primitive.ready || (budget && budget.remainingMs <= 0)) {
-        result = false;
-        break;
-      }
-      const indices = record.instanceFeatureIndices;
-      const started = budget && performance.now();
-      const end = Math.min(
-        progress.instanceIndex + CONFIG_COLOR_BATCH_SIZE,
-        indices.length,
-      );
-      for (; progress.instanceIndex < end; ++progress.instanceIndex) {
-        const index = progress.instanceIndex;
-        const color = this._evaluateFillColor(
-          this._featureTable[indices[index]],
-        );
-        evaluations++;
-        if (primitive.appearance?.translucent === false && color.alpha < 1) {
-          result = VectorTileBucketFallbackReason.RENDER_STATE;
-          break;
-        }
-        const written = buffer
-          ? primitive.setColor(index, color, true)
-          : VectorTileBucketUtils.writeInstanceColor(
-              primitive.getGeometryInstanceAttributes(index),
-              color,
-              true,
-            );
-        writes += Number(written);
-      }
-      if (budget) {
-        budget.remainingMs -= performance.now() - started;
-      }
-      if (result !== true) {
-        break;
-      }
-      if (progress.instanceIndex === indices.length) {
-        progress.recordIndex++;
-        progress.instanceIndex = 0;
-      }
-    }
-    this._diagnostics?.increment("configFillColorEvaluations", evaluations);
-    this._diagnostics?.increment("configFillColorWrites", writes);
-    if (result === true) {
-      this.appliedConfigRevision = revision;
-    }
-    if (result !== false) {
-      this._pendingConfigColors = undefined;
-    }
-    return result;
   }
 
   _createPolygonGeometryInstances(polygons, zoom, useGroundPath) {
@@ -379,6 +302,7 @@ class VectorTileFillBucket extends VectorTilePrimitiveBucket {
                     "#ffffffff",
                     {
                       state: this._getFeatureStateForFeature(metadata),
+                      config: this._styleConfig,
                     },
                   ),
                 ),

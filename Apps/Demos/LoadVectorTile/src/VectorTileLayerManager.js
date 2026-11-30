@@ -592,8 +592,12 @@ class VectorTileLayerManager {
     for (let i = 0; i < this._vectorTileLayers.length; ++i) {
       const layer = this._vectorTileLayers.get(i);
       for (const state of layer._styleLayerStates.values()) {
-        if (state.configDependencies.includes(key)) {
+        const changedPaths = state.configDependencies.get(key);
+        if (changedPaths) {
           state.configRevision++;
+          for (const path of changedPaths) {
+            state.configColorRevisions.set(path, state.configRevision);
+          }
           needsRender = true;
         }
       }

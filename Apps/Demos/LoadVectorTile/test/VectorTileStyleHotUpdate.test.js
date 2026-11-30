@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 
 import VectorTilePrimitiveBucket from "../src/VectorTilePrimitiveBucket.js";
+import VectorTileCircleBucket from "../src/VectorTileCircleBucket.js";
+import VectorTileSymbolBucket from "../src/VectorTileSymbolBucket.js";
 import VectorTileBucketFallbackReason from "../src/VectorTileBucketFallbackReason.js";
 
 {
@@ -153,6 +155,107 @@ import VectorTileBucketFallbackReason from "../src/VectorTileBucketFallbackReaso
   });
   assert.equal(fill.show, true);
   assert.equal(outline.show, false);
+}
+
+{
+  const values = new Map([
+    ["theme", "lime"],
+    ["outline", "blue"],
+  ]);
+  const bucket = new VectorTilePrimitiveBucket(
+    createStyleRule("fill", {
+      "fill-color": ["config", "theme"],
+      "fill-outline-color": ["config", "outline"],
+    }),
+    { featureTable: [{}], styleConfig: values },
+  );
+  const fill = createPrimitive({ instanceCount: 1 });
+  const outline = createPrimitive({ instanceCount: 1, translucent: false });
+  bucket.addPrimitive(fill, "fill", [0]);
+  bucket.addPrimitive(outline, "fill-outline", [0]);
+  const state = {
+    configRevision: 2,
+    configColorRevisions: new Map([
+      ["paint.fill-color", 1],
+      ["paint.fill-outline-color", 2],
+    ]),
+  };
+  assert.equal(bucket.applyConfigColors(state), true);
+  assert.deepEqual([...fill.attributes[0].color], [0, 255, 0, 255]);
+  assert.deepEqual([...outline.attributes[0].color], [0, 0, 255, 255]);
+
+  values.set("outline", "#ff000080");
+  state.configRevision++;
+  state.configColorRevisions.set(
+    "paint.fill-outline-color",
+    state.configRevision,
+  );
+  assert.equal(
+    bucket.applyConfigColors(state),
+    VectorTileBucketFallbackReason.RENDER_STATE,
+  );
+  assert.equal(fill.attributeReads, 1);
+  assert.deepEqual([...outline.attributes[0].color], [0, 0, 255, 255]);
+}
+
+{
+  const styleConfig = new Map([
+    ["theme", "red"],
+    ["outline", "blue"],
+    ["background", "white"],
+  ]);
+  const paintFields = {
+    circle: ["circle-color", "circle-outline-color"],
+    symbol: ["text-color", "text-halo-color", "text-background-color"],
+  };
+  for (const [Bucket, type] of [
+    [VectorTileCircleBucket, "circle"],
+    [VectorTileSymbolBucket, "symbol"],
+  ]) {
+    styleConfig.set("theme", "red");
+    styleConfig.set("background", "white");
+    const fields = paintFields[type];
+    const keys = ["theme", "outline", "background"];
+    const styleRule = {
+      ...createStyleRule(
+        type,
+        Object.fromEntries(
+          fields.map((field, index) => [field, ["config", keys[index]]]),
+        ),
+      ),
+      layout: { "text-field": "Test" },
+    };
+    const bucket = new Bucket(styleRule, { featureTable: [{}], styleConfig });
+    bucket.build({ positions: [0, 0], featureIndices: [0] }, 4);
+    const billboard = bucket.pointDescriptors.billboards[0];
+    const label = bucket.pointDescriptors.labels[0];
+    if (type === "circle") {
+      assert.equal(billboard.image._vectorTileCircle.fillColor, "red");
+      assert.equal(billboard.image._vectorTileCircle.outlineColor, "blue");
+    } else {
+      assert.equal(label.fillColor.red, 1);
+      assert.equal(label.outlineColor.blue, 1);
+      assert.equal(label.showBackground, true);
+    }
+
+    styleConfig.set("theme", "lime");
+    styleConfig.delete("background");
+    const state = {
+      configRevision: 2,
+      configColorRevisions: new Map(
+        fields.map((field) => [`paint.${field}`, 2]),
+      ),
+    };
+    assert.equal(bucket.applyConfigColors(state, { remainingMs: 0 }), false);
+    assert.equal(bucket.appliedConfigRevision, 0);
+    assert.equal(bucket.applyConfigColors(state), true);
+    if (type === "circle") {
+      assert.equal(billboard.image._vectorTileCircle.fillColor, "lime");
+    } else {
+      assert.equal(label.fillColor.green, 1);
+      assert.equal(label.showBackground, false);
+    }
+  }
 }
 
 console.log("VectorTile style hot update tests passed.");

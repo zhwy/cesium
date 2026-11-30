@@ -253,6 +253,7 @@ class VectorTileLineBucket extends VectorTilePrimitiveBucket {
                 "#ffff00ff",
                 {
                   state: this._getFeatureStateForFeature(metadata),
+                  config: this._styleConfig,
                 },
               ),
             ),
@@ -330,6 +331,7 @@ class VectorTileLineBucket extends VectorTilePrimitiveBucket {
                 "#ffff00ff",
                 {
                   state: this._getFeatureStateForFeature(metadata),
+                  config: this._styleConfig,
                 },
               ),
             ),
@@ -437,6 +439,7 @@ class VectorTileLineBucket extends VectorTilePrimitiveBucket {
                     "#ffff00ff",
                     {
                       state: this._getFeatureStateForFeature(metadata),
+                      config: this._styleConfig,
                     },
                   ),
                 ),

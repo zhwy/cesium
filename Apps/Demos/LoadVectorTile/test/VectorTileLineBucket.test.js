@@ -172,7 +172,7 @@ const { default: VectorTileLineBucket } =
       type: "line",
       sourceLayer: "roads",
       paint: {
-        "line-color": ["get", "color"],
+        "line-color": ["config", "theme"],
         "line-width": 3,
       },
       terrain: {
@@ -184,6 +184,7 @@ const { default: VectorTileLineBucket } =
       diagnostics,
       renderBackend: "packed",
       packedMinimumInstances: 1,
+      styleConfig: new Map([["theme", "#ff00ffff"]]),
     },
   ).build(
     {
@@ -196,6 +197,11 @@ const { default: VectorTileLineBucket } =
 
   assert.equal(bucket.length, 1);
   assert.equal(bucket.primitives[0].constructor.name, "Primitive");
+  assert.equal(bucket.primitiveRecords[0].role, "line");
+  assert.deepEqual(
+    [...bucket.primitives[0].geometryInstances[0].attributes.color.value],
+    [255, 0, 255, 255],
+  );
   assert.equal(diagnostics.counts.groundHeightOffsetFallbacks, 1);
   assert.equal(diagnostics.counts.packedLineBuckets ?? 0, 0);
   console.log(

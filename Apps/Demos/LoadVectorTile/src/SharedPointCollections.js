@@ -31,6 +31,7 @@ class SharedPointCollections {
     this._billboards = undefined;
     this._labels = undefined;
     this._tileEntries = new Map();
+    this._billboardImages = new WeakMap();
   }
 
   get scene() {
@@ -87,6 +88,7 @@ class SharedPointCollections {
         const descriptor = normalizePointDescriptor(billboardDescriptors[i]);
         const handle = billboards.add(descriptor.options);
         tileEntries.billboards.push(handle);
+        this._billboardImages.set(handle, descriptor.options.image);
         if (pickContext) {
           this._pickRegistry?.registerPoint(
             handle,
@@ -135,6 +137,7 @@ class SharedPointCollections {
       tileEntries.billboards,
       descriptors.billboards ?? [],
       properties,
+      this._billboardImages,
     );
     updateHandles(tileEntries.labels, descriptors.labels ?? [], properties);
     return true;
@@ -232,7 +235,7 @@ function normalizePointDescriptor(descriptor) {
   };
 }
 
-function updateHandles(handles, descriptors, properties) {
+function updateHandles(handles, descriptors, properties, images) {
   const length = Math.min(handles.length, descriptors.length);
   for (let i = 0; i < length; ++i) {
     if (Array.isArray(properties)) {
@@ -240,12 +243,26 @@ function updateHandles(handles, descriptors, properties) {
       for (let j = 0; j < properties.length; ++j) {
         const property = properties[j];
         if (Object.prototype.hasOwnProperty.call(options, property)) {
-          handles[i][property] = options[property];
+          // Billboard.image returns an atlas id for canvas and image sources.
+          const trackImage = images && property === "image";
+          const current = trackImage
+            ? images.get(handles[i])
+            : handles[i][property];
+          const value = options[property];
+          if (current !== value && !current?.equals?.(value)) {
+            handles[i][property] = value;
+            if (trackImage) {
+              images.set(handles[i], value);
+            }
+          }
         }
       }
     } else {
       const descriptor = normalizePointDescriptor(descriptors[i]);
       Object.assign(handles[i], descriptor.options);
+      if (images && Object.hasOwn(descriptor.options, "image")) {
+        images.set(handles[i], descriptor.options.image);
+      }
     }
   }
 }
