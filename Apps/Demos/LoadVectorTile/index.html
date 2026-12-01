@@ -682,6 +682,7 @@
             // },
           ],
         });
+
         for (const [layerId, useBufferPrimitive] of bufferLayerOverrides) {
           manager.setLayerStyle(layerId, { useBufferPrimitive });
         }
@@ -699,7 +700,12 @@
           while (ids.size < 500_000) {
             ids.add(ids.size + base);
           }
-          manager.setConfigProperty(plotHighlightConfigKey, [...ids]);
+          manager.setConfigProperty(plotHighlightConfigKey, [...ids]); // setConfigProperty 和 setLayerStyle 使用场景见 README.md
+          // manager.setLayerStyle("res_parent_plot-fill", {
+          //   paint: {
+          //     "fill-color": Cesium.Color.fromRandom().toCssColorString(),
+          //   },
+          // });
         }, 5000);
         document.getElementById("btnPlotHighlightTest").textContent =
           "停止高亮测试";

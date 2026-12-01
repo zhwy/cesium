@@ -47,6 +47,8 @@ Compare-Object -ReferenceObject $expected -DifferenceObject $actual
 
 ## 4. 构建与浏览器验收
 
+迁移验收只在目标仓库进行，跳过源 Demo 的测试。
+
 在目标仓库根目录执行以下命令。如果迁移还改了其他运行时文件，将它们加入 ESLint 的检查范围。
 
 ```powershell

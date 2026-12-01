@@ -2,7 +2,7 @@
 
 本目录是一套基于 Cesium 四叉树调度的实验性 MVT/PBF 矢量瓦片加载框架。它不使用 `ImageryProvider` 把矢量绘制到 Canvas，而是将 MVT 几何转换为 Cesium `Primitive`，直接参与场景渲染、裁剪和拾取。
 
-fill 图层可通过顶层 `useBufferPrimitive: true` 选择直接构建的 BufferPolygon 后端，支持非贴地和贴地；旧 bucket、数据加载与瓦片调度继续保留。字段默认 false，支持 fill 与 line：line 使用独立的 BufferPolyline 后端，启用 Buffer 的 fill 的已配置轮廓随开关切换到 BufferPolyline；circle/symbol 不变。完整配置与透明拾取限制见 [STYLE.md](./STYLE.md#按图层启用-bufferpolygon)。
+fill 和 line 图层可在顶层设置 `useBufferPrimitive: true`。填充面使用 BufferPolygon，已配置的面轮廓和独立线使用 BufferPolyline。该字段默认关闭。完整配置与透明拾取限制见 [BufferPolygon / BufferPolyline 样式说明](./STYLE.md#按图层启用-bufferpolygon--bufferpolyline)。
 
 启动演示前，在仓库根目录构建解码 Worker：
 
@@ -26,19 +26,19 @@ Buffer 面的环清理、坐标转换及非贴地投影、剖分、椭球细分�
 
 诊断与 benchmark 中，`workerPrepare` 是 Worker 内数值准备时长，`add` 是主线程填充的实际 CPU 片段，`ready` 是适配对象创建至可提交的墙钟时长；`workerDecodeRoundTrip` 还包含排队、模块加载和传输。`pending` 和 `preparedBytes` 分别统计未填充面及共享准备缓冲字节，可能包含尚未被选中预热的缓存祖先桶。分析性能时同时查看 load/steady 的 frameInterval、longTasks、总加载时间及工作量，不以同步 build 时间代替掉帧测量。
 
-`index.html` 右上角提供“BufferPolygon / BufferPolyline 对比”面板，可选择 fill 或 line 测试图层并切换其是否使用 BufferPrimitive，并在当前视野对比加载时间、稳定帧耗时、绘制命令数和瓦片数。对比使用可见测试色并清空内存 PBF 缓存，结束后恢复原配置；线/轮廓指标位于结果的 `buffer.polyline`（提交数为逐帧累计，不是 GPU draw call）；完整结果保存在 `window._bufferPolygonComparison`。
+`index.html` 右上角的“BufferPolygon / BufferPolyline 对比”面板可在当前视野对比指定 fill 或 line 图层的加载时间、稳定帧耗时、绘制命令数和瓦片数。对比使用可见测试色并清空内存 PBF 缓存，结束后恢复原配置。完整结果保存在 `window._bufferPolygonComparison`。其中 `buffer.buffer.polyline` 记录 Buffer 后端的线和轮廓指标，`submissions` 按帧累计提交次数。
 
 可在浏览器控制台进行同一调度链的面后端对比：
 
 ```js
 await window._vectorTileBenchmark.compareBufferPolygons(
-  ["res_org_gr-level2-fill"],
-  "current",
+  ["res_parent_plot-fill"],
+  "close",
   { fillColor: "#3388ff80", clampToGround: true, cold: true },
 );
 ```
 
-将 `clampToGround` 改为 false 可验证非贴地，将 `cold` 改为 false 可保留内存 PBF 缓存。对比会临时隔离指定 fill 图层，并在结束/失败时恢复原配置。必须在能构建这些图层的相机层级运行；示例 source 最低级别为 5，对应测试层 maxzoom 已设为 6（不含上界）。返回值包含 Buffer 激活计数、CPU 缓冲容量、构建耗时、瓦片工作量、帧 CPU/command 指标及 comparable 标记；HTTP 缓存和贴地烘焙完成度需要单独确认。未激活 Buffer 或工作量不匹配时不应解读为性能提升。
+将 `clampToGround` 改为 false 可验证非贴地，将 `cold` 改为 false 可保留内存 PBF 缓存。对比会临时隔离指定图层，结束后恢复原配置。示例使用地块数据覆盖的近景，也可以传入 `"current"` 测量当前视野。返回值包含 Buffer 激活计数、CPU 缓冲容量、构建耗时、瓦片工作量和帧 CPU/command 指标。比较两组耗时前先确认 `comparable` 为 true。
 
 新后端的针对性测试：
 
@@ -67,7 +67,7 @@ Apps/Demos/LoadVectorTile/
 ├── README.md               # 当前说明文档
 ├── STYLE.md                # 完整样式参考
 ├── TODO.txt                # 临时待办记录
-├── src/                    # 44 个运行时文件
+├── src/                    # 运行时模块（节选）
 │   ├── CommonUtils.js
 │   ├── SharedPointCollections.js
 │   ├── TileType.js
@@ -112,7 +112,7 @@ Apps/Demos/LoadVectorTile/
 │   ├── createVectorTileBenchmark.js
 │   ├── createVectorTilePrimitiveBucket.js
 │   └── decodeVectorTile.js
-├── test/                   # 28 个轻量 Node 单元测试
+├── test/                   # Node 单元测试（节选）
 │   ├── SharedPointCollections.test.js
 │   ├── VectorStyleExpression.test.js
 │   ├── VectorTile.test.js
@@ -559,7 +559,7 @@ sources: {
 ```js
 promoteId: {
   res_org_gr: "org_code",
-  res_parent_plot: "plot_name",
+  res_parent_plot: "plot_no",
 }
 ```
 
@@ -638,7 +638,9 @@ MVT 服务通常会在瓦片边界外保留 buffer。框架会在投影前执行
 
 如果关闭 `clipToTile`，相邻瓦片可能同时绘制彼此的 buffer，半透明大面会出现明显的宽重叠带。
 
-## 8. 两种渲染后端
+## 8. 渲染后端
+
+fill 和 line 图层显式设置 `useBufferPrimitive: true` 时优先使用 BufferPolygon 或 BufferPolyline。以下 `renderBackend` 规则适用于使用默认图元的图层。
 
 ### instances
 
@@ -666,7 +668,8 @@ MVT 服务通常会在瓦片边界外保留 buffer。框架会在投影前执行
 ```text
 renderBackend === "packed"
 allowPicking === false
-style.lineColor 已定义
+line-color 和 line-width 均为常量或使用默认值
+当前 bucket 无需贴地，也没有要绘制为线的 polygon
 线数量 >= packedMinimumInstances
 ```
 
@@ -704,9 +707,15 @@ layer.setRenderBackend("instances");
 
 当前支持原地更新的字段包括 `line-color`、`fill-color`、`fill-outline-color`、`circle-color`、`circle-outline-color`、`text-color`、`text-halo-color`、`text-background-color` 和顶层 `visibility`。`layout.visibility` 也可作为兼容输入；如果顶层和 layout 同时设置，以顶层为准。
 
+**一次性换色用 `setLayerStyle`。** 兼容的颜色补丁会在调用期间同步更新当前已提交且就绪的目标图元，下一次渲染即可显示新色。BufferPolygon 会逐个面实例写色，大视野下单次调用可能占用一帧以上。将 `fill-color` 从表达式改为常量会替换整个表达式，包括其中的悬浮、选中和名单判断。
+
+**频繁变化的颜色或名单用 `setConfigProperty`。** 在颜色表达式中预先引用配置键，后续只传新值。例如，将填充色设为 `["coalesce", ["config", "plotFillColor"], "#00ffff77"]` 后，可调用 `manager.setConfigProperty("plotFillColor", "#ff8040")` 换色。需要保留交互优先级时，可把配置表达式放在已有 `case` 的相应颜色分支中。支持的颜色字段见 [运行时配置](./STYLE.md#113-运行时配置)。
+
+配置变化只标记引用该键的颜色字段。绘制时优先处理已提交瓦片，每批最多 32 个实例，共享每帧约 4 ms 的颜色更新软预算，颜色相同会跳过写入。大图层可能经过多帧才全部换色。传入大数组仍有同步的校验、快照和成员索引构建成本。
+
 目标 bucket rebuild 会复用现有 provider 与 manager 级 PBF cache。PBF ready hit 只复制 master buffer 给 Worker，不产生真实下载；PBF miss 才发起请求。同一瓦片旧 revision 的 replacement 结果会被丢弃，瓦片销毁或请求过期会取消对应 replacement 消费者。
 
-`VectorTileLayer.setStyle()`、`VectorTileLayer.clearCache()`、`setRenderBackend()` 和完整 `manager.setStyle()` 仍是 source 级刷新：它们推进 `contentRevision`，新旧瓦片可短暂并存，直到当前代瓦片完成请求、解码、建桶并且 Primitive 实际可绘制后，才按 coverage 规则接管对应区域。
+`VectorTileLayer.setStyle()`、`VectorTileLayer.clearCache()` 和切换 `renderBackend` 会推进该运行时图层的 `contentRevision`。刷新期间旧瓦片可继续提供覆盖，待新瓦片可绘制后接管对应区域。完整的 `manager.setStyle()` 会移除已有运行时图层，再按新文档创建有样式规则的数据源和图层。
 
 ## 10. 任务调度和取消
 
@@ -760,33 +769,25 @@ manager.vectorTileLayers.remove(layer, true);
 
 ## 12. 性能诊断
 
-### 地块名单热更新
+### 地块换色与名单高亮
 
-在 Demo 浏览器控制台运行 `_test()`，每 5 秒替换一次由 10 万个不重复离散数字 ID 组成的 `highlightPlotIds` 名单。重复调用沿用同一个定时器。运行 `_stopTest()` 停止并清空名单。
+“开始高亮测试”调用 `_test()`，每 5 秒生成一组 50 万个连续数字 ID。实际测试内容取决于定时器中启用的调用。启用 `setConfigProperty("highlightPlotIds", [...ids])` 时测试名单高亮，改为 `setLayerStyle` 写入随机填充色时测试整层换色。单独测量换色 API 时可以省去生成名单的循环。
 
-填充色按选中（青色）、悬浮（半透明黄色）、名单命中（红色）、默认（绿色）的顺序求值。也可在停止定时器后用实际地块 ID 手动验证。
+重复启动会沿用同一个定时器。`_stopTest()` 停止定时器并清空名单。如果已用常量替换填充色，刷新页面恢复初始样式后，再用实际地块的 `plot_id` 验证名单。初始填充色依次判断选中、悬浮、名单命中和分公司配色，名单命中时显示红色。
 
 ```js
 _vectorTileManager.setConfigProperty("highlightPlotIds", [plotId]);
 _vectorTileManager.setConfigProperty("highlightPlotIds", []);
 ```
 
-诊断计数器 `configFillColorEvaluations` 和 `configFillColorWrites` 分别记录配置热更新中重新求色和实际写入的实例数。
+同步换色可查看 `styleInPlaceUpdates`、`styleInPlaceInstanceUpdates` 和 `styleBucketRebuilds` 的增量，确认本次是否原地更新以及涉及多少实例。名单测试可比较 `configFillColorEvaluations` 和 `configFillColorWrites`，分别表示重新求色和实际写入的面实例数。
 
 ### 诊断数据
 
-Demo URL 添加 `?diagnostics`：
-
-```text
-index.html?diagnostics
-```
-
-读取当前快照：
+Demo 创建 manager 时已启用诊断，可直接在浏览器控制台读取快照。
 
 ```js
-getVectorTileDiagnostics();
-// 或
-_vectorTileManager.diagnostics.snapshot();
+const result = window._vectorTileManager.diagnostics.snapshot();
 ```
 
 常用指标：
@@ -843,12 +844,12 @@ result.counters.styleSourceRebuilds;
 固定视角冷/热采样：
 
 ```js
-await vectorTileBenchmark.capture("world", {
+await window._vectorTileBenchmark.capture("world", {
   cold: true,
   sampleMs: 5000,
 });
 
-await vectorTileBenchmark.capture("regional", {
+await window._vectorTileBenchmark.capture("regional", {
   warmupMs: 1000,
   sampleMs: 5000,
 });
@@ -856,11 +857,12 @@ await vectorTileBenchmark.capture("regional", {
 
 可用场景：`world`、`regional`、`close`。
 
-instances/packed A/B 测试：
+instances/packed A/B 测试需要传入待比较的运行时图层。当前地块填充图层使用 BufferPolygon。测 packed 收益时，应选择满足第 8 节条件的线图层所在的数据源。
 
 ```js
-const result = await vectorTileBenchmark.compareBackends(
-  _vectorTileLayer,
+const layer = window._vectorTileManager.vectorTileLayers.get(0); // 按实际数据源选择索引
+const result = await window._vectorTileBenchmark.compareBackends(
+  layer,
   "world",
   { sampleMs: 5000 },
 );
@@ -868,22 +870,27 @@ const result = await vectorTileBenchmark.compareBackends(
 console.table(result.frameCpuP95);
 ```
 
-固定视角测一次样式更新：
+下面的示例在固定近景测一次同步换色。`measureStyleUpdate()` 会保留更新后的样式，示例先保存原规则，采样结束后恢复，便于继续测试名单高亮。
 
 ```js
-const result = await vectorTileBenchmark.measureStyleUpdate(
-  "globe-coastline-line",
-  { paint: { "line-color": "#ff0000" } },
-  "world",
-);
-
-console.table(result.update.counters);
-console.table(result.update.gauges);
+const layerId = "res_parent_plot-fill";
+const original = window._vectorTileManager.getLayerStyle(layerId);
+try {
+  const result = await window._vectorTileBenchmark.measureStyleUpdate(
+    layerId,
+    { paint: { "fill-color": "#ff8040" } },
+    "close",
+  );
+  console.table(result.update.counters);
+  console.table(result.update.gauges);
+} finally {
+  window._vectorTileManager.setLayerStyle(layerId, original, false);
+}
 ```
 
 摘要会直接列出 PBF hit/miss、真实下载字节、decode/build 计数、style no-op/in-place/bucket/source rebuild 计数、`currentContentRevision`、Primitive 数、feature/pick 属性驻留和离屏瓦片驻留。稳定视角下，纯颜色或显隐原地更新应保持 `downloadedBytes`、`pbfCacheMisses`、`decodedFeatures` 和 `styleSourceRebuilds` 为 `0`。
 
-结果包含：
+`compareBackends()` 的 `result.frameCpuP95` 包含以下字段。
 
 ```text
 instancesMs
@@ -903,7 +910,7 @@ passesAdoptionThreshold
 - `packed（不可拾取）`：创建 packed 实验图层；
 - style document 示例：演示同一 source 下的 fill、line、symbol、filter、表达式和 terrain 配置；
 - 点击地图后，右侧面板显示拾取属性；
-- `_vectorTileManager`、`_vectorTileLayer` 和 `vectorTileBenchmark` 暴露在 `window` 上，便于调试。
+- 控制台可通过 `window._viewer`、`window._vectorTileManager` 和 `window._vectorTileBenchmark` 访问场景、图层管理器和基准测试。
 
 运行前需要：
 
