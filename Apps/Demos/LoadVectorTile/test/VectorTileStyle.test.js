@@ -4,8 +4,44 @@
  * Run with:
  *   node Apps/Demos/LoadVectorTile/src_test/VectorTileStyle.test.js
  */
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import VectorTileStyleUtils from "../src/VectorTileStyleUtils.js";
+
+{
+  const layer = {
+    id: "poi",
+    type: "symbol",
+    source: "places",
+    sourceLayer: "poi",
+  };
+  const normalize = (options) =>
+    VectorTileStyleUtils.normalizeStyleDocument({
+      sources: { places: { type: "vector", url: "/{z}/{x}/{y}.pbf" } },
+      layers: [{ ...layer, ...options }],
+    }).layers[0];
+  assert.equal(normalize({}).splitDirection, "none");
+  assert.throws(
+    () => normalize({ splitDirection: ["get", "side"] }),
+    /poi.*splitDirection/,
+  );
+}
+
+{
+  const doc = readFileSync(new URL("../STYLE.md", import.meta.url), "utf8");
+  const example = doc
+    .split("### 按图层左右分屏")[1]
+    .split("```json")[1]
+    .split("```")[0];
+  const style = VectorTileStyleUtils.normalizeStyleDocument({
+    sources: { places: { type: "vector", url: "/{z}/{x}/{y}.pbf" } },
+    layers: JSON.parse(example),
+  });
+  assert.deepEqual(
+    style.layers.map((l) => l.splitDirection),
+    ["left", "right", "none"],
+  );
+}
 
 const CESIUM_STYLE_IMPLEMENTATION_TERMS =
   VectorTileStyleUtils.CESIUM_STYLE_IMPLEMENTATION_TERMS;

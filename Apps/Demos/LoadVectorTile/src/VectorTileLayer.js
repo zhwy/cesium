@@ -726,6 +726,13 @@ class VectorTileLayer {
   }
 
   refineStyleLayerUpdatePlan(plan, styleRule) {
+    // 方向只影响已有的 Billboard，未建桶的图层在首次构建时读取最新规则。
+    if (
+      plan.changedPaths?.length === 1 &&
+      plan.changedPaths[0] === "splitDirection"
+    ) {
+      return plan;
+    }
     for (const vectorTile of this._vectorTileCache.values()) {
       if (!this.isCurrentContentRevision(vectorTile)) {
         continue;

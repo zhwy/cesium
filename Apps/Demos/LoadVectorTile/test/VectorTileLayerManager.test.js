@@ -696,6 +696,31 @@ for (const replaceStyle of [false, true]) {
 
 console.log("VectorTileLayerManager tests passed.");
 
+{
+  const scene = { splitPosition: 0.37, requestRender() {} };
+  const manager = new VectorTileLayerManager({ scene });
+  const layer = { id: "a", type: "circle", source: "demo", sourceLayer: "poi" };
+  manager.setStyle({
+    sources: { demo: { type: "vector", url: "/{z}/{x}/{y}.pbf" } },
+    layers: [
+      { ...layer, splitDirection: "left" },
+      { ...layer, id: "b", splitDirection: "right" },
+    ],
+  });
+  const directions = () =>
+    manager.getStyle().layers.map((rule) => rule.splitDirection);
+  manager.setLayerStyle("a", { paint: { "circle-color": "red" } });
+  assert.deepEqual(directions(), ["left", "right"]);
+  assert.throws(
+    () => manager.setLayerStyle("a", { splitDirection: null }),
+    /a.*splitDirection/,
+  );
+  assert.deepEqual(directions(), ["left", "right"]);
+  manager.setLayerStyle("a", layer, false);
+  assert.deepEqual(directions(), ["none", "right"]);
+  assert.equal(scene.splitPosition, 0.37);
+}
+
 function createManager(providers, runtimeLayers) {
   const manager = Object.create(VectorTileLayerManager.prototype);
   manager._providersBySourceId = new Map(

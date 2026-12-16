@@ -155,6 +155,11 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
       const bucketIds = Object.keys(pointBuckets);
       for (let i = 0; i < bucketIds.length; ++i) {
         const bucketId = bucketIds[i];
+        // 保留瓦片和刚换入的桶也必须在点集合提交前补齐离屏期间的样式。
+        const revision = layer.getStyleLayerRevision?.(bucketId);
+        if (pointBuckets[bucketId].styleRevision < revision) {
+          layer.applyStyleLayerToTile?.(tile, bucketId);
+        }
         const pointBucket = pointBuckets[bucketId];
         if (!isStyleRuleVisibleAtZoom(pointBucket.styleRule, frameStyleZoom)) {
           continue;

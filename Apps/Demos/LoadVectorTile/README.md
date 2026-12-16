@@ -1,5 +1,16 @@
 # Cesium 矢量瓦片加载框架
 
+## Billboard 分屏示例
+
+按下方说明构建 Worker，启动仓库开发服务器后打开 [分屏模式](./index.html?split)，也可在普通页面点“分屏示例”。需能访问 `res_parent_plot_label` 业务瓦片服务。示例定位到地块近景，沿用地块标注的过滤和贴地配置。退出时恢复进入前的相机、场景比例和所选示例后端。
+
+- 左侧青色圆点为 `res_parent_plot-circle-left`，右侧橙色圆点为 `res_parent_plot-circle-right`。拖动滑杆穿过同一个点，圆点会随分隔线变色。
+- 分屏模式开启拾取。点击两侧圆点，通过 `layerId` 区分图层。同一地块在两侧共用 `plot_no` 作为要素身份。
+- 示例在分隔线附近使用单像素点击和悬浮拾取。直接调用多像素 `scene.pick` 或 `scene.drillPick` 时，范围内可包含两侧的有效像素。需要精确验证单点时，用 `scene.pick(position, 1, 1)` 或 `scene.drillPick(position, 8, 1, 1)`。
+- 配置详见 [分屏字段](./STYLE.md#按图层左右分屏)。
+
+## 加载框架
+
 本目录是一套基于 Cesium 四叉树调度的实验性 MVT/PBF 矢量瓦片加载框架。它不使用 `ImageryProvider` 把矢量绘制到 Canvas，而是将 MVT 几何转换为 Cesium `Primitive`，直接参与场景渲染、裁剪和拾取。
 
 fill 和 line 图层可在顶层设置 `useBufferPrimitive: true`。填充面使用 BufferPolygon，已配置的面轮廓和独立线使用 BufferPolyline。该字段默认关闭。完整配置与透明拾取限制见 [BufferPolygon / BufferPolyline 样式说明](./STYLE.md#按图层启用-bufferpolygon--bufferpolyline)。
@@ -111,7 +122,8 @@ Apps/Demos/LoadVectorTile/
 │   ├── createDecodeVectorTileTask.js
 │   ├── createVectorTileBenchmark.js
 │   ├── createVectorTilePrimitiveBucket.js
-│   └── decodeVectorTile.js
+│   ├── decodeVectorTile.js
+│   └── destroyVectorTileObject.js
 ├── test/                   # Node 单元测试（节选）
 │   ├── SharedPointCollections.test.js
 │   ├── VectorStyleExpression.test.js
@@ -126,6 +138,7 @@ Apps/Demos/LoadVectorTile/
 │   ├── VectorTileGeometry.test.js
 │   ├── VectorTileGeometryPlacement.test.js
 │   ├── VectorTileLayer.test.js
+│   ├── VectorTileLayerCollection.test.js
 │   ├── VectorTileLayerManager.test.js
 │   ├── VectorTileLineBucket.test.js
 │   ├── VectorTileLodSelection.test.js
@@ -136,6 +149,7 @@ Apps/Demos/LoadVectorTile/
 │   ├── VectorTilePropertyProjection.test.js
 │   ├── VectorTileProvider.test.js
 │   ├── VectorTileQuadtreePrimitive.test.js
+│   ├── VectorTileQuadtreeProvider.test.js
 │   ├── VectorTileStyle.test.js
 │   ├── VectorTileStyleHotUpdate.test.js
 │   ├── VectorTileStyleUpdateUtils.test.js
@@ -150,8 +164,10 @@ Apps/Demos/LoadVectorTile/
 
 `src/` 代码需要保持接近 Cesium 源码目录的模块形态，后续新增或整理代码时遵循以下规则：
 
+运行时类型统一使用 `class`，构造器、实例方法、访问器和静态方法都定义在类体内。模块内的普通辅助函数可以保留在类体外。
+
 1. Cesium API 按实际源码位置导入：已迁移的 Core 模块从 `../../../../packages/core/Source` 导入，例如 `import Rectangle from "../../../../packages/core/Source/Rectangle.js"`；仍在 engine 中的模块从 `../../../../packages/engine/Source` 导入，例如 `Resource` 从 `Core/Resource.js`、`ImageryState` 从 `Scene/ImageryState.js` 导入。不要使用 `import * as Cesium`、`CesiumModule` 或 `globalThis.Cesium` 兜底。
-2. 优先复用 Cesium 已有工具方法。值是否存在使用 `defined`，开发期参数错误使用 `DeveloperError`，对象销毁使用 `destroyObject`。
+2. 优先复用 Cesium 已有工具方法。值是否存在使用 `defined`，开发期参数错误使用 `DeveloperError`。对于需要在销毁后禁止调用实例方法的矢量瓦片类，使用 `destroyVectorTileObject` 调用 Cesium 的 `destroyObject`。
 3. 跨文件复用的通用 helper 放到默认导出的工具类静态方法中，例如 `CommonUtils.isPlainObject()`、`CommonUtils.cloneValue()`、`CommonUtils.isNonEmptyString()`；不要在多个文件重复定义等价函数。
 4. 每个 `src` 文件都必须提供 `export default`，默认导出表达该文件的主要职责：主类文件导出主类，单一工厂函数文件导出该函数，工具集合文件导出工具类。`export default`放置在文件末尾，内部方法定义放置在主类之后，`export default`之前。
 5. 仅导出一个普通函数的文件使用小写开头命名，例如 `createVectorTilePrimitiveBucket.js`、`createVectorTileBenchmark.js`、`decodeVectorTile.js`。如果文件包含一组工具方法，则使用工具类默认导出，而不是保留一组裸函数作为唯一导出形态。
@@ -731,6 +747,14 @@ network、decode、build 使用独立的 `VectorTileTaskScheduler`：
 ## 11. 缓存和资源释放
 
 缓存分成两层：每个 `VectorTileLayer` 拥有独立的渲染 `VectorTileCache`，manager 持有所有 source 共享的原始 `VectorTilePbfCache`。
+
+`VectorTile`、`VectorTileQuadtreeProvider` 和 `VectorTileLayerCollection` 在完成各自的清理后调用 `destroyVectorTileObject`。Cesium 的 `destroyObject` 通过枚举替换实例方法，而 `class` 方法默认不可枚举。兼容函数在销毁时把这些方法登记为当前实例的可枚举属性。销毁后，`isDestroyed()` 返回 `true`，误调用实例方法或重复销毁会在开发构建中抛出 `DeveloperError`。
+
+在仓库根目录运行销毁回归测试。
+
+```sh
+node --test Apps/Demos/LoadVectorTile/test/VectorTile.test.js Apps/Demos/LoadVectorTile/test/VectorTileQuadtreeProvider.test.js Apps/Demos/LoadVectorTile/test/VectorTileLayerCollection.test.js
+```
 
 渲染缓存：
 

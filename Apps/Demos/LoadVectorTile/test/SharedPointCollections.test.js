@@ -52,8 +52,8 @@ const createSharedPointEntryKey =
     "tile-a",
     {
       billboards: [
-        { id: 3, _vectorTileFeatureIndex: 3 },
-        { id: 4, _vectorTileFeatureIndex: 4 },
+        { id: 3, _vectorTileFeatureIndex: 3, splitDirection: -1 },
+        { id: 4, _vectorTileFeatureIndex: 4, splitDirection: 1 },
       ],
       labels: [{ text: "Alpha", _vectorTileFeatureIndex: 5 }],
     },
@@ -65,6 +65,10 @@ const createSharedPointEntryKey =
 
   const primitives = shared.getPrimitives();
   assert.equal(primitives.length, 2);
+  assert.deepEqual(
+    primitives[0].items.map((b) => b.splitDirection),
+    [-1, 1, undefined],
+  );
   assert.equal(primitives[0].items.length, 3);
   assert.equal(primitives[1].items.length, 1);
   assert.equal(shared.hasTileEntries("tile-a"), true);
@@ -84,6 +88,16 @@ const createSharedPointEntryKey =
     ],
   );
 
+  const before = primitives[0].items[0];
+  shared.updateTileEntries(
+    "tile-a",
+    { billboards: [{ splitDirection: 1 }, { splitDirection: 0 }] },
+    ["splitDirection"],
+  );
+  assert.equal(primitives[0].items[0], before);
+  assert.equal(before.splitDirection, 1);
+  assert.equal(primitives[0].items[1].splitDirection, 0);
+  assert.equal("splitDirection" in primitives[1].items[0], false);
   const firstBillboard = primitives[0].items[0];
   const firstLabel = primitives[1].items[0];
   shared.updateTileEntries("tile-a", {
@@ -126,6 +140,34 @@ const createSharedPointEntryKey =
   assert.equal(diagnostics.gauges.liveSharedBillboards, 0);
   assert.equal(diagnostics.gauges.liveSharedLabels, 0);
   console.log("✓ shared point collections keep add/remove handles consistent");
+}
+
+{
+  const shared = new SharedPointCollections({
+    scene: {},
+    createBillboardCollection: () => new FakeCollection(),
+    createLabelCollection: () => new FakeCollection(),
+  });
+  shared.addTileEntries("tile", {
+    billboards: [{ image: "canvas-a", imageId: "circle-a" }],
+  });
+  const handle = shared.getPrimitives()[0].items[0];
+  const calls = [];
+  handle.image = "circle-a";
+  handle.setImage = (id, image) => {
+    calls.push([id, image]);
+    handle.image = id;
+  };
+  const update = (imageId) =>
+    shared.updateTileEntries(
+      "tile",
+      { billboards: [{ image: `canvas-${imageId}`, imageId }] },
+      ["image"],
+    );
+  update("circle-a");
+  update("circle-b");
+  assert.deepEqual(calls, [["circle-b", "canvas-circle-b"]]);
+  console.log("✓ shared point collections update images by stable image id");
 }
 
 {

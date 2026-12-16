@@ -168,6 +168,12 @@ class VectorTileCircleBucket extends VectorTilePrimitiveBucket {
           outlineColor,
           outlineWidth,
         );
+        descriptor.imageId = getCircleImageId(
+          descriptor.width,
+          fillColor,
+          outlineColor,
+          outlineWidth,
+        );
       }
       if (updateVisibility) {
         descriptor.show = styleRule.visibility !== false;
@@ -389,6 +395,12 @@ function createCircleBillboardOptions(
   return {
     position,
     image,
+    imageId: getCircleImageId(
+      pixelSize,
+      fillColor,
+      outlineColor,
+      outlineWidth,
+    ),
     width: pixelSize,
     height: pixelSize,
     heightReference: getCircleHeightReference(scene, styleRule),
@@ -410,7 +422,12 @@ function getCachedCircleImage(
   outlineColor,
   outlineWidth,
 ) {
-  const cacheKey = [pixelSize, fillColor, outlineColor, outlineWidth].join("|");
+  const cacheKey = getCircleImageId(
+    pixelSize,
+    fillColor,
+    outlineColor,
+    outlineWidth,
+  );
   let image = imageCache.get(cacheKey);
   if (!image) {
     image = createCircleCanvas(
@@ -422,6 +439,19 @@ function getCachedCircleImage(
     imageCache.set(cacheKey, image);
   }
   return image;
+}
+
+// Canvas images have no URL, so without a stable id Billboard assigns a fresh
+// GUID per billboard and the texture atlas would re-add the same circle for
+// every billboard (async, atlas growth), leaving new tiles blank for a while.
+function getCircleImageId(pixelSize, fillColor, outlineColor, outlineWidth) {
+  return [
+    "vector-tile-circle",
+    pixelSize,
+    fillColor,
+    outlineColor,
+    outlineWidth,
+  ].join("|");
 }
 
 function getCircleDisableDepthTestDistance(styleRule) {

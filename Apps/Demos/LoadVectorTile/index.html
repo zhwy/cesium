@@ -1,176 +1,242 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <!-- Use correct character set. -->
-    <meta charset="utf-8" />
-    <!-- Tell IE to use the latest, best version. -->
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <!-- Make the application on mobile take up the full browser screen and disable user scaling. -->
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no"
-    />
-    <title>MVT加载</title>
-    <style>
-      @import url(../../../Build/CesiumUnminified/Widgets/widgets.css);
 
-      html,
-      body,
-      #cesiumContainer {
-        width: 100%;
-        height: 100%;
-        margin: 0;
-        padding: 0;
-        overflow: hidden;
-      }
+<head>
+  <!-- Use correct character set. -->
+  <meta charset="utf-8" />
+  <!-- Tell IE to use the latest, best version. -->
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <!-- Make the application on mobile take up the full browser screen and disable user scaling. -->
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no" />
+  <title>MVT加载</title>
+  <style>
+    @import url(../../../Build/CesiumUnminified/Widgets/widgets.css);
 
-      #toolbar {
-        position: absolute;
-        top: 10px;
-        left: 10px;
-        z-index: 99;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        width: 150px;
-      }
+    html,
+    body,
+    #cesiumContainer {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
 
-      button {
-        padding: 6px 12px;
-        cursor: pointer;
-      }
+    #cesiumContainer {
+      position: relative;
+    }
 
-      button.active {
-        background: #0078d4;
-        color: #fff;
-        border-color: #0078d4;
-      }
+    body.comparing #diagnosticsPanel,
+    body.comparing #pickPanel .backend,
+    body.comparing #pickPanel .status {
+      display: none;
+    }
 
-      #pickPanel {
-        position: absolute;
-        top: 10px;
-        left: 50%;
-        transform: translateX(-50%);
-        z-index: 99;
-        width: 320px;
-        max-height: 60%;
-        overflow: auto;
-        background: rgba(0, 0, 0, 0.75);
-        color: #fff;
-        font-family: monospace;
-        font-size: 12px;
-        padding: 12px;
-        border-radius: 4px;
-      }
+    body.comparing #pickPanel {
+      left: 10px;
+      top: 96px;
+      transform: none;
+      width: 180px;
+      max-height: 40vh;
+    }
 
-      #diagnosticsPanel {
-        position: absolute;
-        bottom: 10px;
-        left: 10px;
-        z-index: 99;
-        width: 400px;
-        max-height: 200px;
-        overflow: auto;
-        background: rgba(0, 0, 0, 0.75);
-        color: #fff;
-        font-family: monospace;
-        font-size: 11px;
-        padding: 8px;
-        border-radius: 4px;
-      }
+    body.comparing #toolbar button {
+      border: 1px solid #ffffff40;
+      border-radius: 6px;
+      color: white;
+      background: #102034ee;
+    }
 
-      #pickPanel h3 {
-        margin: 0 0 8px;
-        font-size: 14px;
-      }
+    body.comparing #toolbar button:hover {
+      background: #245270;
+    }
 
-      #pickPanel .backend {
-        margin-bottom: 8px;
-        padding-bottom: 8px;
-        border-bottom: 1px solid #555;
-      }
+    #splitLine {
+      position: absolute;
+      z-index: 1;
+      inset: 0 auto 0 50%;
+      width: 2px;
+      transform: translateX(-50%);
+      background: white;
+      box-shadow: 0 0 5px #102034;
+      pointer-events: none;
+    }
 
-      #pickPanel .status {
-        color: #ffcc00;
-        margin-bottom: 8px;
-      }
+    #splitControl {
+      z-index: 100;
+      position: absolute;
+      bottom: 42px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 12px 18px;
+      background: #102034ee;
+      border-radius: 10px;
+      color: white;
+      font: 14px sans-serif;
+    }
 
-      #pickPanel pre {
-        white-space: pre-wrap;
-        word-break: break-all;
-        margin: 0;
-      }
+    #splitControl input {
+      display: block;
+      width: min(320px, 60vw);
+      margin: 10px 0 0;
+      accent-color: #26d8ce;
+      cursor: ew-resize;
+    }
 
-      #bufferValidationPanel {
-        position: absolute;
-        top: 180px;
-        left: 10px;
-        z-index: 99;
-        width: 350px;
-        max-width: calc(100vw - 40px);
-        max-height: calc(100vh - 40px);
-        overflow: auto;
-        padding: 10px;
-        border-radius: 4px;
-        background: rgba(0, 0, 0, 0.8);
-        color: #fff;
-        font: 12px sans-serif;
-      }
+    #toolbar {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 99;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 150px;
+    }
 
-      #bufferValidationPanel label {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin: 8px 0;
-      }
+    button {
+      padding: 6px 12px;
+      cursor: pointer;
+    }
 
-      #bufferValidationPanel button {
-        margin: 3px 0;
-      }
+    button.active {
+      background: #0078d4;
+      color: #fff;
+      border-color: #0078d4;
+    }
 
-      #bufferValidationPanel pre {
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-      }
-    </style>
-  </head>
+    #pickPanel {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 99;
+      width: 320px;
+      max-height: 60%;
+      overflow: auto;
+      background: rgba(0, 0, 0, 0.75);
+      color: #fff;
+      font-family: monospace;
+      font-size: 12px;
+      padding: 12px;
+      border-radius: 4px;
+    }
 
-  <body>
-    <div id="cesiumContainer"></div>
-    <div id="toolbar">
-      <button id="btnInstances" class="active">instances（可拾取）</button>
-      <button id="btnPacked">packed（不可拾取）</button>
-      <button id="btnClear">清除选择</button>
-      <button id="btnPlotHighlightTest" type="button">开始高亮测试</button>
+    #diagnosticsPanel {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      z-index: 99;
+      width: 400px;
+      max-height: 200px;
+      overflow: auto;
+      background: rgba(0, 0, 0, 0.75);
+      color: #fff;
+      font-family: monospace;
+      font-size: 11px;
+      padding: 8px;
+      border-radius: 4px;
+    }
+
+    #pickPanel h3 {
+      margin: 0 0 8px;
+      font-size: 14px;
+    }
+
+    #pickPanel .backend {
+      margin-bottom: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #555;
+    }
+
+    #pickPanel .status {
+      color: #ffcc00;
+      margin-bottom: 8px;
+    }
+
+    #pickPanel pre {
+      white-space: pre-wrap;
+      word-break: break-all;
+      margin: 0;
+    }
+
+    #bufferValidationPanel {
+      position: absolute;
+      top: 180px;
+      left: 10px;
+      z-index: 99;
+      width: 350px;
+      max-width: calc(100vw - 40px);
+      max-height: calc(100vh - 40px);
+      overflow: auto;
+      padding: 10px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.8);
+      color: #fff;
+      font: 12px sans-serif;
+    }
+
+    #bufferValidationPanel label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 8px 0;
+    }
+
+    #bufferValidationPanel button {
+      margin: 3px 0;
+    }
+
+    #bufferValidationPanel pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="cesiumContainer">
+    <div id="splitLine" hidden></div>
+  </div>
+  <label id="splitControl" hidden>
+    左侧青色圆点 · 右侧橙色圆点
+    <output id="splitValue">50%</output>
+    <input id="splitRange" type="range" aria-label="分屏位置" min="0" max="100" value="50" step="0.1" />
+  </label>
+  <div id="toolbar">
+    <button id="btnInstances" class="active">instances（可拾取）</button>
+    <button id="btnPacked">packed（不可拾取）</button>
+    <button id="btnSplit">分屏示例</button>
+    <button id="btnClear">清除选择</button>
+    <button id="btnPlotHighlightTest" type="button">开始高亮测试</button>
+  </div>
+  <div id="pickPanel">
+    <h3>Pick 对比</h3>
+    <div class="backend">
+      当前后端：<span id="backendLabel">instances</span>
     </div>
-    <div id="pickPanel">
-      <h3>Pick 对比</h3>
-      <div class="backend">
-        当前后端：<span id="backendLabel">instances</span>
-      </div>
-      <div class="status" id="pickStatus">点击地图要素查看拾取结果。</div>
-      <pre id="pickResult">{}</pre>
-    </div>
-    <div id="diagnosticsPanel">
-      <h3>诊断信息</h3>
-      <pre id="diagnosticsResult">等待数据...</pre>
-    </div>
-    <details id="bufferValidationPanel" open>
-      <summary>BufferPolygon / BufferPolyline 对比</summary>
-      <label
-        >测试图层
-        <select id="bufferTestLayer"></select
-      ></label>
-      <label>
-        <input id="useBufferPrimitive" type="checkbox" />使用 BufferPrimitive
-      </label>
-      <button id="compareBufferPolygons" type="button">
-        对比原有图元 / Buffer 图元
-      </button>
-      <p id="bufferValidationStatus" role="status">在有效视野内运行对比。</p>
-      <pre id="bufferValidationResult"></pre>
-    </details>
-    <script type="importmap">
+    <div class="status" id="pickStatus">点击地图要素查看拾取结果。</div>
+    <pre id="pickResult">{}</pre>
+  </div>
+  <div id="diagnosticsPanel">
+    <h3>诊断信息</h3>
+    <pre id="diagnosticsResult">等待数据...</pre>
+  </div>
+  <details id="bufferValidationPanel" open>
+    <summary>BufferPolygon / BufferPolyline 对比</summary>
+    <label>测试图层
+      <select id="bufferTestLayer"></select></label>
+    <label>
+      <input id="useBufferPrimitive" type="checkbox" />使用 BufferPrimitive
+    </label>
+    <button id="compareBufferPolygons" type="button">
+      对比原有图元 / Buffer 图元
+    </button>
+    <p id="bufferValidationStatus" role="status">在有效视野内运行对比。</p>
+    <pre id="bufferValidationResult"></pre>
+  </details>
+  <script type="importmap">
       {
         "imports": {
           "@cesium/engine": "../../../packages/engine/index.js",
@@ -197,770 +263,857 @@
         }
       }
     </script>
-    <script type="module">
-      import * as CesiumEngine from "../../../packages/engine/index.js";
-      import * as CesiumWidgets from "../../../packages/widgets/index.js";
-      import VectorTileLayerManager from "./src/VectorTileLayerManager.js";
-      import createVectorTileBenchmark from "./src/createVectorTileBenchmark.js";
+  <script type="module">
+    import * as CesiumEngine from "../../../packages/engine/index.js";
+    import * as CesiumWidgets from "../../../packages/widgets/index.js";
+    import VectorTileSplitter from "./src/VectorTileSplitter.js";
+    import VectorTileLayerManager from "./src/VectorTileLayerManager.js";
+    import createVectorTileBenchmark from "./src/createVectorTileBenchmark.js";
 
-      window.CESIUM_BASE_URL = "../../../Build/CesiumUnminified/";
-      const Cesium = { ...CesiumEngine, ...CesiumWidgets };
-      window.Cesium = Cesium;
-      Cesium.Ion.defaultAccessToken =
-        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI4MDRmNjJiNS1iNmVhLTQwMDEtOWM0ZS02MTdlNWZiZmIwYjciLCJpZCI6MTEzNTYsImlhdCI6MTc0MTc4ODkyNX0.lrveOeXTCbdSofQPBpkwlC-rTJBFL9nZ1x1DI-DDKHk";
+    window.CESIUM_BASE_URL = "../../../Build/CesiumUnminified/";
+    const Cesium = { ...CesiumEngine, ...CesiumWidgets };
+    window.Cesium = Cesium;
+    Cesium.Ion.defaultAccessToken =
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI4MDRmNjJiNS1iNmVhLTQwMDEtOWM0ZS02MTdlNWZiZmIwYjciLCJpZCI6MTEzNTYsImlhdCI6MTc0MTc4ODkyNX0.lrveOeXTCbdSofQPBpkwlC-rTJBFL9nZ1x1DI-DDKHk";
 
-      const viewer = new Cesium.Viewer("cesiumContainer", {
-        timeline: false,
-        fullscreenButton: false,
-        vrButton: false,
-        animation: false,
-        scene3DOnly: true,
-        useBrowserRecommendedResolution: false,
-        // terrainProvider: await Cesium.createWorldTerrainAsync(),
-      });
-      viewer.scene.debugShowFramesPerSecond = true;
-      viewer.imageryLayers.removeAll();
-      window._viewer = viewer;
-      viewer.camera.flyTo({
-        destination: {
-          west: 2.089170406381677,
-          south: 0.7431292736133033,
-          east: 2.3958119516190353,
-          north: 0.8892280233096688,
-        },
-        // destination: Cesium.Cartesian3.fromRadians(0, 0, 1e8),
-        duration: 0,
-      });
+    const viewer = new Cesium.Viewer("cesiumContainer", {
+      timeline: false,
+      fullscreenButton: false,
+      vrButton: false,
+      animation: false,
+      scene3DOnly: true,
+      useBrowserRecommendedResolution: false,
+      // terrainProvider: await Cesium.createWorldTerrainAsync(),
+    });
+    viewer.scene.debugShowFramesPerSecond = true;
+    viewer.imageryLayers.removeAll();
+    window._viewer = viewer;
+    viewer.camera.flyTo({
+      destination: {
+        west: 2.089170406381677,
+        south: 0.7431292736133033,
+        east: 2.3958119516190353,
+        north: 0.8892280233096688,
+      },
+      // destination: Cesium.Cartesian3.fromRadians(0, 0, 1e8),
+      duration: 0,
+    });
 
-      viewer.imageryLayers.addImageryProvider(
-        new Cesium.TileCoordinatesImageryProvider({
-          tileWidth: 512,
-          tileHeight: 512,
-          tilingScheme: new Cesium.WebMercatorTilingScheme(),
-        }),
-      );
+    const grid = viewer.imageryLayers.addImageryProvider(
+      new Cesium.TileCoordinatesImageryProvider({
+        tileWidth: 512,
+        tileHeight: 512,
+        tilingScheme: new Cesium.WebMercatorTilingScheme(),
+      }),
+    );
 
-      const manager = new VectorTileLayerManager({
-        diagnostics: { enabled: true },
-        pixelRatio: window.devicePixelRatio,
-        tileCacheSize: 50,
-        pbfCacheBytes: 16 * 1024 * 1024,
-      });
-      manager.quadtreePrimitive.preloadAncestors = false;
-      manager.addToScene(viewer.scene);
-      window._vectorTileManager = manager;
-      window._vectorTileBenchmark = createVectorTileBenchmark(viewer, manager);
+    const manager = new VectorTileLayerManager({
+      diagnostics: { enabled: true },
+      pixelRatio: window.devicePixelRatio,
+      tileCacheSize: 50,
+      pbfCacheBytes: 16 * 1024 * 1024,
+    });
+    manager.quadtreePrimitive.preloadAncestors = false;
+    manager.addToScene(viewer.scene);
+    window._vectorTileManager = manager;
+    window._vectorTileBenchmark = createVectorTileBenchmark(viewer, manager);
 
-      let highlightPoint;
-      let hoveredTarget;
-      let selectedTarget;
-      let bufferValidationBusy = false;
-      let plotHighlightTimer;
-      const plotHighlightConfigKey = "highlightPlotIds";
-      const bufferLayerOverrides = new Map();
+    let highlightPoint;
+    let hoveredTarget;
+    let selectedTarget;
+    let bufferValidationBusy = false;
+    let plotHighlightTimer;
+    const plotHighlightConfigKey = "highlightPlotIds";
+    const bufferLayerOverrides = new Map();
 
-      function switchBackend(backend) {
-        const allowPicking = backend === "instances";
-        hoveredTarget = undefined;
-        selectedTarget = undefined;
-        manager.removeAll();
+    const splitButton = document.getElementById("btnSplit");
+    const range = document.getElementById("splitRange");
+    const line = document.getElementById("splitLine");
+    let previousView;
 
-        const fillStateColor = (fallback, highlightPlot = false) => [
-          "case",
-          ["boolean", ["feature-state", "selected"], false],
-          "#00ffffff",
-          ["boolean", ["feature-state", "hover"], false],
-          "#ffff00cc",
-          ...(highlightPlot
-            ? [
-                ["in", ["get", "plot_id"], ["config", plotHighlightConfigKey]],
-                "#ff0000",
-              ]
-            : []),
-          ["all", ["==", ["get", "bl_branch_com_no"], "8606"]],
-          "rgba(129,186,255,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8605"]],
-          "rgba(146,104,253,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8609"]],
-          "rgba(104,143,253,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8601"]],
-          "rgba(63,199,124,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8603"]],
-          "rgba(134,255,235,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8604"]],
-          "rgba(138,230,176,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8602"]],
-          "rgba(116,24,229,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8608"]],
-          "rgba(19,185,208,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8607"]],
-          "rgba(204,151,232,0.5)",
-          fallback,
-        ];
+    function moveSplit() {
+      setHoverTarget(undefined);
+      const percent = range.valueAsNumber;
+      line.style.left = `${percent}%`;
+      document.getElementById("splitValue").value = `${percent}%`;
+      viewer.scene.splitPosition = percent / 100;
+      viewer.scene.requestRender();
+    }
 
-        const lineStateColor = (fallback, highlightPlot = false) => [
-          "case",
-          ["boolean", ["feature-state", "selected"], false],
-          "#00ffffff",
-          ["boolean", ["feature-state", "hover"], false],
-          "#ffff00ff",
-          ...(highlightPlot
-            ? [
-                ["in", ["get", "plot_id"], ["config", plotHighlightConfigKey]],
-                "#0000ff",
-              ]
-            : []),
-          ["all", ["==", ["get", "bl_branch_com_no"], "8606"]],
-          "rgba(129,186,255,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8605"]],
-          "rgba(146,104,253,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8609"]],
-          "rgba(104,143,253,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8601"]],
-          "rgba(63,199,124,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8603"]],
-          "rgba(134,255,235,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8604"]],
-          "rgba(138,230,176,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8602"]],
-          "rgba(116,24,229,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8608"]],
-          "rgba(19,185,208,0.5)",
-          ["all", ["==", ["get", "bl_branch_com_no"], "8607"]],
-          "rgba(204,151,232,0.5)",
-          fallback,
-        ];
-
+    // 原生滑杆位于画布外层，指针捕获和取消不改变相机输入状态。
+    range.addEventListener("input", moveSplit);
+    splitButton.addEventListener("click", () => {
+      const { scene, camera } = viewer;
+      document.body.classList.toggle("comparing", !previousView);
+      const entering = !previousView;
+      setHoverTarget(undefined);
+      setSelectedTarget(undefined);
+      clearHighlight();
+      window._stopTest();
+      document.getElementById("pickResult").textContent = "{}";
+      for (const id of ["btnInstances", "btnPacked", "btnPlotHighlightTest", "bufferValidationPanel"]) {
+        document.getElementById(id).hidden = entering;
+      }
+      document.getElementById("splitControl").hidden = line.hidden = !entering;
+      splitButton.textContent = entering ? "退出分屏" : "分屏示例";
+      if (entering) {
+        previousView = {
+          grid: grid.show,
+          baseColor: scene.globe.baseColor,
+          fps: scene.debugShowFramesPerSecond,
+          position: scene.splitPosition,
+          destination: camera.positionWC.clone(),
+          orientation: { direction: camera.directionWC.clone(), up: camera.upWC.clone() },
+          backend: document.getElementById("backendLabel").textContent,
+        };
+        grid.show = false;
+        scene.globe.baseColor = Cesium.Color.fromCssColorString("#23394f");
+        scene.debugShowFramesPerSecond = false;
+        const { sources, layers } = manager.getStyle();
+        const label = layers.find((layer) => layer.id === "res_parent_plot-label");
+        const circle = {
+          type: "circle",
+          source: "res_parent_plot_label",
+          sourceLayer: "res_parent_plot_label",
+          filter: label.filter,
+          terrain: label.terrain,
+        };
         manager.setStyle({
-          version: 1,
           sources: {
-            gp_res_org_gr: {
-              type: "vector",
-              cacheBytes: 16 * 1024 * 1024,
-              url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/gp_res_org_gr/{z}/{x}/{y}.pbf",
-              minimumLevel: 5,
-              maximumLevel: 15,
-              allowPicking: allowPicking,
-              renderBackend: backend,
-              promoteId: "org_code",
-            },
-            res_org_gr: {
-              type: "vector",
-              cacheBytes: 16 * 1024 * 1024,
-              url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/res_org_gr/{z}/{x}/{y}.pbf",
-              minimumLevel: 5,
-              maximumLevel: 15,
-              allowPicking: allowPicking,
-              renderBackend: backend,
-              promoteId: "org_code",
-            },
-            res_parent_plot: {
-              type: "vector",
-              cacheBytes: 16 * 1024 * 1024,
-              url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/res_parent_plot/{z}/{x}/{y}.pbf",
-              minimumLevel: 5,
-              maximumLevel: 15,
-              allowPicking: allowPicking,
-              renderBackend: backend,
-              promoteId: {
-                res_parent_plot: "plot_no",
-              },
-            },
             res_parent_plot_label: {
-              type: "vector",
-              cacheBytes: 16 * 1024 * 1024,
-              url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/res_parent_plot_label/{z}/{x}/{y}.pbf",
-              minimumLevel: 11,
-              maximumLevel: 15,
-              allowPicking: allowPicking,
-              renderBackend: backend,
-              promoteId: {
-                res_parent_plot_label: "plot_no",
-              },
-            },
-            globe: {
-              type: "vector",
-              cacheBytes: 16 * 1024 * 1024,
-              url: "http://localhost:10101/geoserver/gwc/service/tms/1.0.0/ne%3Aworld@EPSG%3A900913@pbf/{z}/{x}/{-y}.pbf",
-              // url: "http://localhost:10101/geoserver/ne/gwc/service/wmts?REQUEST=GetTile&SERVICE=WMTS&VERSION=1.0.0&LAYER=ne:world&STYLE=&TILEMATRIX=EPSG:3857:{z}&TILEMATRIXSET=EPSG:3857&FORMAT=application/vnd.mapbox-vector-tile&TILECOL={x}&TILEROW={y}",
-              // tileType: "WMTS",
-              minimumLevel: 0,
-              maximumLevel: 18,
-              allowPicking: allowPicking,
-              renderBackend: backend,
+              ...sources.res_parent_plot_label,
+              allowPicking: true,
+              renderBackend: "instances",
             },
           },
           layers: [
-            // {
-            //   id: "res_org_gr-level2-fill",
-            //   type: "fill",
-            //   source: "res_org_gr",
-            //   sourceLayer: "res_org_gr",
-            //   maxzoom: 6,
-            //   paint: {
-            //     "fill-color": fillStateColor("#00000000"),
-            //     "fill-outline-color": lineStateColor("#00000000"),
-            //     "fill-outline-width": 1,
-            //   },
-            //   filter: [
-            //     "all",
-            //     ["==", ["get", "year"], 2025],
-            //     ["==", ["get", "org_level"], "2"],
-            //     ["!", ["in", ["get", "org_code"], "8616"]],
-            //   ],
-            //   terrain: {
-            //     clampToGround: true,
-            //   },
-            // },
-            // {
-            //   id: "res_org_gr-level3-fill",
-            //   type: "fill",
-            //   source: "res_org_gr",
-            //   sourceLayer: "res_org_gr",
-            //   minzoom: 5,
-            //   maxzoom: 9,
-            //   paint: {
-            //     "fill-color": fillStateColor("#00000000"),
-            //     "fill-outline-color": lineStateColor("#00000000"),
-            //     "fill-outline-width": 2,
-            //   },
-            //   filter: [
-            //     "all",
-            //     ["==", ["get", "year"], 2025],
-            //     ["==", ["get", "org_level"], "3"],
-            //     ["!", ["in", ["get", "org_code"], "8616"]],
-            //   ],
-            //   terrain: {
-            //     clampToGround: true,
-            //   },
-            // },
-            // {
-            //   id: "res_org_gr-level4-fill",
-            //   type: "fill",
-            //   source: "res_org_gr",
-            //   sourceLayer: "res_org_gr",
-            //   minzoom: 9,
-            //   maxzoom: 12,
-            //   paint: {
-            //     "fill-color": fillStateColor("#00000000"),
-            //     "fill-outline-color": lineStateColor("#00000000"),
-            //     "fill-outline-width": 2,
-            //   },
-            //   filter: [
-            //     "all",
-            //     ["==", ["get", "year"], 2025],
-            //     ["==", ["get", "org_level"], "4"],
-            //     ["!", ["in", ["get", "org_code"], "8616"]],
-            //   ],
-            //   terrain: {
-            //     clampToGround: true,
-            //   },
-            // },
-            // {
-            //   id: "gp_res_org_gr-level2-text",
-            //   type: "symbol",
-            //   source: "gp_res_org_gr",
-            //   sourceLayer: "gp_res_org_gr",
-            //   minzoom: 3,
-            //   maxzoom: 5,
-            //   layout: {
-            //     "text-field": ["get", "org_name"],
-            //     "text-font-family": "sans-serif",
-            //   },
-            //   paint: {
-            //     "text-color": "#ffffff",
-            //     "text-halo-color": "#000000",
-            //     "text-halo-width": 3,
-            //   },
-            //   filter: [
-            //     "all",
-            //     ["==", ["get", "year"], 2025],
-            //     ["==", ["get", "org_level"], "2"],
-            //     ["!=", ["get", "bl_branch_com_no"], "8616"],
-            //   ],
-            // },
-            // {
-            //   id: "gp_res_org_gr-level3-text",
-            //   type: "symbol",
-            //   source: "gp_res_org_gr",
-            //   sourceLayer: "gp_res_org_gr",
-            //   minzoom: 5,
-            //   maxzoom: 9,
-            //   layout: {
-            //     "text-field": ["get", "org_name"],
-            //     "text-font-family": "sans-serif",
-            //   },
-            //   paint: {
-            //     "text-color": "#ffffff",
-            //     "text-halo-color": "#000000",
-            //     "text-halo-width": 3,
-            //   },
-            //   filter: [
-            //     "all",
-            //     ["==", ["get", "year"], 2025],
-            //     ["==", ["get", "org_level"], "3"],
-            //     ["!=", ["get", "bl_branch_com_no"], "8616"],
-            //   ],
-            // },
-            // {
-            //   id: "gp_res_org_gr-level4-text",
-            //   type: "symbol",
-            //   source: "gp_res_org_gr",
-            //   sourceLayer: "gp_res_org_gr",
-            //   minzoom: 9,
-            //   maxzoom: 12,
-            //   layout: {
-            //     "text-field": ["get", "org_name"],
-            //     "text-font-family": "sans-serif",
-            //   },
-            //   paint: {
-            //     "text-color": "#ffffff",
-            //     "text-halo-color": "#000000",
-            //     "text-halo-width": 3,
-            //   },
-            //   filter: [
-            //     "all",
-            //     ["==", ["get", "year"], 2025],
-            //     ["==", ["get", "org_level"], "4"],
-            //     ["!=", ["get", "bl_branch_com_no"], "8616"],
-            //   ],
-            // },
             {
-              id: "res_parent_plot-fill",
-              type: "fill",
-              source: "res_parent_plot",
-              sourceLayer: "res_parent_plot",
-              minzoom: 5,
-              paint: {
-                "fill-color": fillStateColor("#00ffff77", true),
-                "fill-outline-color": lineStateColor("#00ffff", true),
-                "fill-outline-width": 2,
-              },
-              terrain: {
-                clampToGround: false,
-              },
-              filter: [
-                "all",
-                ["==", ["get", "year"], 2025],
-                ["!=", ["get", "bl_branch_com_no"], "8616"],
-              ],
-              useBufferPrimitive: true,
+              ...circle,
+              id: "res_parent_plot-circle-left",
+              splitDirection: "left",
+              paint: { "circle-radius": 6, "circle-color": "#26d8ce" },
             },
             {
-              id: "res_parent_plot-label",
-              type: "symbol",
-              source: "res_parent_plot_label",
-              sourceLayer: "res_parent_plot_label",
-              minzoom: 14,
-              terrain: {
-                clampToGround: true,
-              },
-              layout: {
-                "text-field": ["get", "plot_name"],
-                "text-font-family": "sans-serif",
-                visibility: "visible",
-              },
-              paint: {
-                "text-color": [
-                  "case",
-                  [
-                    "in",
-                    ["get", "plot_id"],
-                    ["config", plotHighlightConfigKey],
-                  ],
-                  "#00ff00",
-                  "#ffffff",
-                ],
-                "text-halo-color": "#000000",
-                "text-halo-width": 3,
-              },
-              filter: [
-                "all",
-                ["==", ["get", "year"], 2025],
-                ["!=", ["get", "bl_branch_com_no"], "8616"],
-              ],
+              ...circle,
+              id: "res_parent_plot-circle-right",
+              splitDirection: "right",
+              paint: { "circle-radius": 6, "circle-color": "#ff7138" },
             },
-            // {
-            //   id: "globe-text",
-            //   type: "symbol",
-            //   source: "globe",
-            //   sourceLayer: "populated_places",
-            //   paint: {
-            //     "text-color": "#333333",
-            //     "text-halo-color": "#ff0000",
-            //     "text-halo-width": 3,
-            //     "text-background-color": "#ffffff77",
-            //     "text-background-padding": [6, 4],
-            //   },
-            //   layout: {
-            //     "text-field": ["get", "name"],
-            //     "text-font-family": '"Noto Sans SC", sans-serif',
-            //     "text-anchor": "center",
-            //     "text-offset": [0, 0],
-            //     "icon-image": "http://localhost:8080/Apps/SampleData/fire.png",
-            //     "text-size": [
-            //       "case",
-            //       [">", ["get", "pop_max"], 5000000],
-            //       18,
-            //       14,
-            //     ],
-            //     "icon-anchor": "bottom",
-            //     "icon-width": 32,
-            //     "icon-height": 32,
-            //     "icon-offset": [0, -30],
-            //     "icon-size": [
-            //       "case",
-            //       [">", ["get", "pop_max"], 5000000],
-            //       2.5,
-            //       1,
-            //     ],
-            //   },
-            //   terrain: {
-            //     clampToGround: true,
-            //     heightOffset: 10,
-            //   },
-            //   minzoom: 3,
-            // },
-            // {
-            //   id: "globe-circle",
-            //   type: "circle",
-            //   source: "globe",
-            //   sourceLayer: "populated_places",
-            //   paint: {
-            //     "circle-radius": [
-            //       "interpolate",
-            //       ["linear"],
-            //       ["zoom"],
-            //       1,
-            //       2,
-            //       10,
-            //       10,
-            //     ],
-            //     "circle-color": "#ff6600cc",
-            //     "circle-outline-color": "#ffffffff",
-            //     "circle-outline-width": 2,
-            //   },
-            //   terrain: {
-            //     clampToGround: true,
-            //     heightOffset: 100,
-            //     disableDepthTestDistance: 2e6,
-            //   },
-            // },
-            // {
-            //   id: "globe-coastline-line",
-            //   type: "line",
-            //   source: "globe",
-            //   sourceLayer: "coastlines",
-            //   paint: {
-            //     "line-color": lineStateColor("#0000ff77"),
-            //     "line-width": [
-            //       "interpolate",
-            //       ["linear"],
-            //       ["zoom"],
-            //       1,
-            //       1,
-            //       18,
-            //       25,
-            //     ],
-            //   },
-            //   terrain: {
-            //     clampToGround: true,
-            //   },
-            // },
-            // {
-            //   id: "countries",
-            //   type: "fill",
-            //   source: "globe",
-            //   sourceLayer: "countries",
-            //   paint: {
-            //     "fill-color": fillStateColor("#ffff0077"),
-            //   },
-            //   maxzoom: 3,
-            //   terrain: {
-            //     heightOffset: 10,
-            //   },
-            // },
           ],
         });
-
-        for (const [layerId, useBufferPrimitive] of bufferLayerOverrides) {
-          manager.setLayerStyle(layerId, { useBufferPrimitive });
-        }
-
-        updateBackendUI(backend);
-      }
-
-      window._test = () => {
-        if (plotHighlightTimer !== undefined) {
-          return;
-        }
-        plotHighlightTimer = window.setInterval(() => {
-          const ids = new Set();
-          const base = Math.round(Math.random() * 3) * 1_000_000 + 4_000_000;
-          while (ids.size < 500_000) {
-            ids.add(ids.size + base);
-          }
-          manager.setConfigProperty(plotHighlightConfigKey, [...ids]); // setConfigProperty 和 setLayerStyle 使用场景见 README.md
-          // manager.setLayerStyle("res_parent_plot-fill", {
-          //   paint: {
-          //     "fill-color": Cesium.Color.fromRandom().toCssColorString(),
-          //   },
-          // });
-        }, 5000);
-        document.getElementById("btnPlotHighlightTest").textContent =
-          "停止高亮测试";
-      };
-
-      window._stopTest = () => {
-        window.clearInterval(plotHighlightTimer);
-        plotHighlightTimer = undefined;
-        manager.setConfigProperty(plotHighlightConfigKey, []);
-        document.getElementById("btnPlotHighlightTest").textContent =
-          "开始高亮测试";
-      };
-
-      document
-        .getElementById("btnPlotHighlightTest")
-        .addEventListener("click", () => {
-          if (plotHighlightTimer === undefined) {
-            window._test();
-          } else {
-            window._stopTest();
-          }
+        updateBackendUI("instances");
+        camera.setView({
+          destination: Cesium.Rectangle.fromDegrees(
+            133.642031, 47.64763, 133.739338, 47.684557,
+          ),
         });
-
-      function updateBackendUI(backend) {
-        document.getElementById("backendLabel").textContent = backend;
-        document
-          .getElementById("btnInstances")
-          .classList.toggle("active", backend === "instances");
-        document
-          .getElementById("btnPacked")
-          .classList.toggle("active", backend === "packed");
-
-        const statusEl = document.getElementById("pickStatus");
-        if (backend === "instances") {
-          statusEl.textContent =
-            "instances 后端：点击地图要素可拾取到 feature id 与属性。";
-          statusEl.style.color = "#90ee90";
-        } else {
-          statusEl.textContent =
-            "packed 后端：为降低开销已禁用逐要素拾取，点击将返回 undefined。";
-          statusEl.style.color = "#ffcc00";
-        }
+        range.value = "50";
+        moveSplit();
+      } else {
+        grid.show = previousView.grid;
+        scene.globe.baseColor = previousView.baseColor;
+        scene.debugShowFramesPerSecond = previousView.fps;
+        scene.splitPosition = previousView.position;
+        camera.setView(previousView);
+        switchBackend(previousView.backend);
+        previousView = undefined;
+        scene.requestRender();
       }
+    });
 
-      function clearHighlight() {
-        if (Cesium.defined(highlightPoint)) {
-          viewer.entities.remove(highlightPoint);
-          highlightPoint = undefined;
-        }
-      }
+    function switchBackend(backend) {
+      const allowPicking = backend === "instances";
+      hoveredTarget = undefined;
+      selectedTarget = undefined;
+      manager.removeAll();
 
-      function showPickResult(picked) {
-        const resultEl = document.getElementById("pickResult");
-        const feature = manager.resolvePickedFeature(picked);
-        if (!Cesium.defined(feature)) {
-          resultEl.textContent = "（未拾取到任何要素）";
-          return;
-        }
-        resultEl.textContent = JSON.stringify(feature, null, 2);
-      }
+      const fillStateColor = (fallback, highlightPlot = false) => [
+        "case",
+        ["boolean", ["feature-state", "selected"], false],
+        "#00ffffff",
+        ["boolean", ["feature-state", "hover"], false],
+        "#ffff00cc",
+        ...(highlightPlot
+          ? [
+            ["in", ["get", "plot_id"], ["config", plotHighlightConfigKey]],
+            "#ff0000",
+          ]
+          : []),
+        ["all", ["==", ["get", "bl_branch_com_no"], "8606"]],
+        "rgba(129,186,255,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8605"]],
+        "rgba(146,104,253,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8609"]],
+        "rgba(104,143,253,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8601"]],
+        "rgba(63,199,124,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8603"]],
+        "rgba(134,255,235,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8604"]],
+        "rgba(138,230,176,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8602"]],
+        "rgba(116,24,229,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8608"]],
+        "rgba(19,185,208,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8607"]],
+        "rgba(204,151,232,0.5)",
+        fallback,
+      ];
 
-      function getFeatureStateTarget(feature) {
-        if (!Cesium.defined(feature) || !Cesium.defined(feature.id)) {
-          return undefined;
-        }
-        return {
-          source: feature.sourceId,
-          sourceLayer: feature.sourceLayer,
-          id: feature.id,
-        };
-      }
+      const lineStateColor = (fallback, highlightPlot = false) => [
+        "case",
+        ["boolean", ["feature-state", "selected"], false],
+        "#00ffffff",
+        ["boolean", ["feature-state", "hover"], false],
+        "#ffff00ff",
+        ...(highlightPlot
+          ? [
+            ["in", ["get", "plot_id"], ["config", plotHighlightConfigKey]],
+            "#0000ff",
+          ]
+          : []),
+        ["all", ["==", ["get", "bl_branch_com_no"], "8606"]],
+        "rgba(129,186,255,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8605"]],
+        "rgba(146,104,253,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8609"]],
+        "rgba(104,143,253,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8601"]],
+        "rgba(63,199,124,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8603"]],
+        "rgba(134,255,235,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8604"]],
+        "rgba(138,230,176,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8602"]],
+        "rgba(116,24,229,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8608"]],
+        "rgba(19,185,208,0.5)",
+        ["all", ["==", ["get", "bl_branch_com_no"], "8607"]],
+        "rgba(204,151,232,0.5)",
+        fallback,
+      ];
 
-      function sameTarget(left, right) {
-        return (
-          left?.source === right?.source &&
-          left?.sourceLayer === right?.sourceLayer &&
-          left?.id === right?.id &&
-          typeof left?.id === typeof right?.id
-        );
-      }
-
-      function setHoverTarget(target) {
-        if (sameTarget(hoveredTarget, target)) {
-          return;
-        }
-        if (hoveredTarget) {
-          manager.removeFeatureState(hoveredTarget, "hover");
-        }
-        hoveredTarget = target;
-        if (hoveredTarget) {
-          manager.setFeatureState(hoveredTarget, { hover: true });
-        }
-      }
-
-      function setSelectedTarget(target) {
-        if (sameTarget(selectedTarget, target)) {
-          return;
-        }
-        if (selectedTarget) {
-          manager.removeFeatureState(selectedTarget, "selected");
-        }
-        selectedTarget = target;
-        if (selectedTarget) {
-          manager.setFeatureState(selectedTarget, { selected: true });
-        }
-      }
-
-      function highlightPosition(cartesian) {
-        clearHighlight();
-        highlightPoint = viewer.entities.add(
-          new Cesium.Entity({
-            position: cartesian,
-            point: {
-              pixelSize: 10,
-              color: Cesium.Color.BLUE,
-              outlineColor: Cesium.Color.WHITE,
-              outlineWidth: 2,
+      manager.setStyle({
+        version: 1,
+        sources: {
+          gp_res_org_gr: {
+            type: "vector",
+            cacheBytes: 16 * 1024 * 1024,
+            url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/gp_res_org_gr/{z}/{x}/{y}.pbf",
+            minimumLevel: 5,
+            maximumLevel: 15,
+            allowPicking: allowPicking,
+            renderBackend: backend,
+            promoteId: "org_code",
+          },
+          res_org_gr: {
+            type: "vector",
+            cacheBytes: 16 * 1024 * 1024,
+            url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/res_org_gr/{z}/{x}/{y}.pbf",
+            minimumLevel: 5,
+            maximumLevel: 15,
+            allowPicking: allowPicking,
+            renderBackend: backend,
+            promoteId: "org_code",
+          },
+          res_parent_plot: {
+            type: "vector",
+            cacheBytes: 16 * 1024 * 1024,
+            url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/res_parent_plot/{z}/{x}/{y}.pbf",
+            minimumLevel: 11,
+            maximumLevel: 15,
+            allowPicking: allowPicking,
+            renderBackend: backend,
+            promoteId: {
+              res_parent_plot: "plot_no",
             },
-          }),
-        );
+          },
+          res_parent_plot_label: {
+            type: "vector",
+            cacheBytes: 16 * 1024 * 1024,
+            url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/res_parent_plot_label/{z}/{x}/{y}.pbf",
+            minimumLevel: 11,
+            maximumLevel: 15,
+            allowPicking: allowPicking,
+            renderBackend: backend,
+            promoteId: {
+              res_parent_plot_label: "plot_no",
+            },
+          },
+          globe: {
+            type: "vector",
+            cacheBytes: 16 * 1024 * 1024,
+            url: "http://localhost:10101/geoserver/gwc/service/tms/1.0.0/ne%3Aworld@EPSG%3A900913@pbf/{z}/{x}/{-y}.pbf",
+            // url: "http://localhost:10101/geoserver/ne/gwc/service/wmts?REQUEST=GetTile&SERVICE=WMTS&VERSION=1.0.0&LAYER=ne:world&STYLE=&TILEMATRIX=EPSG:3857:{z}&TILEMATRIXSET=EPSG:3857&FORMAT=application/vnd.mapbox-vector-tile&TILECOL={x}&TILEROW={y}",
+            // tileType: "WMTS",
+            minimumLevel: 0,
+            maximumLevel: 18,
+            allowPicking: allowPicking,
+            renderBackend: backend,
+          },
+        },
+        layers: [
+          {
+            id: "res_org_gr-level2-fill",
+            type: "fill",
+            source: "res_org_gr",
+            sourceLayer: "res_org_gr",
+            maxzoom: 6,
+            paint: {
+              "fill-color": fillStateColor("#00000000"),
+              "fill-outline-color": lineStateColor("#00000000"),
+              "fill-outline-width": 1,
+            },
+            filter: [
+              "all",
+              ["==", ["get", "year"], 2025],
+              ["==", ["get", "org_level"], "2"],
+              ["!", ["in", ["get", "org_code"], "8616"]],
+            ],
+            terrain: {
+              clampToGround: false,
+            },
+          },
+          {
+            id: "res_org_gr-level3-fill",
+            type: "fill",
+            source: "res_org_gr",
+            sourceLayer: "res_org_gr",
+            minzoom: 5,
+            maxzoom: 9,
+            paint: {
+              "fill-color": fillStateColor("#00000000"),
+              "fill-outline-color": lineStateColor("#00000000"),
+              "fill-outline-width": 2,
+            },
+            filter: [
+              "all",
+              ["==", ["get", "year"], 2025],
+              ["==", ["get", "org_level"], "3"],
+              ["!", ["in", ["get", "org_code"], "8616"]],
+            ],
+            terrain: {
+              clampToGround: false,
+            },
+          },
+          {
+            id: "res_org_gr-level4-fill",
+            type: "fill",
+            source: "res_org_gr",
+            sourceLayer: "res_org_gr",
+            minzoom: 9,
+            maxzoom: 12,
+            paint: {
+              "fill-color": fillStateColor("#00000000"),
+              "fill-outline-color": lineStateColor("#00000000"),
+              "fill-outline-width": 2,
+            },
+            filter: [
+              "all",
+              ["==", ["get", "year"], 2025],
+              ["==", ["get", "org_level"], "4"],
+              ["!", ["in", ["get", "org_code"], "8616"]],
+            ],
+            terrain: {
+              clampToGround: false,
+            },
+          },
+          {
+            id: "gp_res_org_gr-level2-text",
+            type: "symbol",
+            source: "gp_res_org_gr",
+            sourceLayer: "gp_res_org_gr",
+            minzoom: 3,
+            maxzoom: 5,
+            layout: {
+              "text-field": ["get", "org_name"],
+              "text-font-family": "sans-serif",
+            },
+            paint: {
+              "text-color": "#ffffff",
+              "text-halo-color": "#000000",
+              "text-halo-width": 3,
+            },
+            filter: [
+              "all",
+              ["==", ["get", "year"], 2025],
+              ["==", ["get", "org_level"], "2"],
+              ["!=", ["get", "bl_branch_com_no"], "8616"],
+            ],
+          },
+          {
+            id: "gp_res_org_gr-level3-text",
+            type: "symbol",
+            source: "gp_res_org_gr",
+            sourceLayer: "gp_res_org_gr",
+            minzoom: 5,
+            maxzoom: 9,
+            layout: {
+              "text-field": ["get", "org_name"],
+              "text-font-family": "sans-serif",
+            },
+            paint: {
+              "text-color": "#ffffff",
+              "text-halo-color": "#000000",
+              "text-halo-width": 3,
+            },
+            filter: [
+              "all",
+              ["==", ["get", "year"], 2025],
+              ["==", ["get", "org_level"], "3"],
+              ["!=", ["get", "bl_branch_com_no"], "8616"],
+            ],
+          },
+          {
+            id: "gp_res_org_gr-level4-text",
+            type: "symbol",
+            source: "gp_res_org_gr",
+            sourceLayer: "gp_res_org_gr",
+            minzoom: 9,
+            maxzoom: 12,
+            layout: {
+              "text-field": ["get", "org_name"],
+              "text-font-family": "sans-serif",
+            },
+            paint: {
+              "text-color": "#ffffff",
+              "text-halo-color": "#000000",
+              "text-halo-width": 3,
+            },
+            filter: [
+              "all",
+              ["==", ["get", "year"], 2025],
+              ["==", ["get", "org_level"], "4"],
+              ["!=", ["get", "bl_branch_com_no"], "8616"],
+            ],
+          },
+          {
+            id: "res_parent_plot-fill",
+            type: "fill",
+            source: "res_parent_plot",
+            sourceLayer: "res_parent_plot",
+            minzoom: 12,
+            paint: {
+              "fill-color": fillStateColor("#00ffff77", true),
+              "fill-outline-color": lineStateColor("#00ffff", true),
+              "fill-outline-width": 2,
+            },
+            terrain: {
+              clampToGround: false,
+            },
+            filter: [
+              "all",
+              ["==", ["get", "year"], 2025],
+              ["!=", ["get", "bl_branch_com_no"], "8616"],
+            ],
+            useBufferPrimitive: true,
+          },
+          {
+            id: "res_parent_plot-label",
+            type: "symbol",
+            source: "res_parent_plot_label",
+            sourceLayer: "res_parent_plot_label",
+            minzoom: 14,
+            terrain: {
+              clampToGround: false,
+            },
+            layout: {
+              "text-field": ["get", "plot_no"],
+              "text-font-family": "sans-serif",
+              visibility: "visible",
+            },
+            paint: {
+              "text-color": [
+                "case",
+                [
+                  "in",
+                  ["get", "plot_id"],
+                  ["config", plotHighlightConfigKey],
+                ],
+                "#00ff00",
+                "#ffffff",
+              ],
+              "text-halo-color": "#000000",
+              "text-halo-width": 3,
+            },
+            filter: [
+              "all",
+              ["==", ["get", "year"], 2025],
+              ["!=", ["get", "bl_branch_com_no"], "8616"],
+            ],
+          },
+          // {
+          //   id: "globe-text",
+          //   type: "symbol",
+          //   source: "globe",
+          //   sourceLayer: "populated_places",
+          //   paint: {
+          //     "text-color": "#333333",
+          //     "text-halo-color": "#ff0000",
+          //     "text-halo-width": 3,
+          //     "text-background-color": "#ffffff77",
+          //     "text-background-padding": [6, 4],
+          //   },
+          //   layout: {
+          //     "text-field": ["get", "name"],
+          //     "text-font-family": '"Noto Sans SC", sans-serif',
+          //     "text-anchor": "center",
+          //     "text-offset": [0, 0],
+          //     "icon-image": "http://localhost:8080/Apps/SampleData/fire.png",
+          //     "text-size": [
+          //       "case",
+          //       [">", ["get", "pop_max"], 5000000],
+          //       18,
+          //       14,
+          //     ],
+          //     "icon-anchor": "bottom",
+          //     "icon-width": 32,
+          //     "icon-height": 32,
+          //     "icon-offset": [0, -30],
+          //     "icon-size": [
+          //       "case",
+          //       [">", ["get", "pop_max"], 5000000],
+          //       2.5,
+          //       1,
+          //     ],
+          //   },
+          //   terrain: {
+          //     clampToGround: true,
+          //     heightOffset: 10,
+          //   },
+          //   minzoom: 3,
+          // },
+          // {
+          //   id: "globe-coastline-line",
+          //   type: "line",
+          //   source: "globe",
+          //   sourceLayer: "coastlines",
+          //   paint: {
+          //     "line-color": lineStateColor("#0000ff77"),
+          //     "line-width": [
+          //       "interpolate",
+          //       ["linear"],
+          //       ["zoom"],
+          //       1,
+          //       1,
+          //       18,
+          //       25,
+          //     ],
+          //   },
+          //   terrain: {
+          //     clampToGround: true,
+          //   },
+          // },
+          // {
+          //   id: "countries",
+          //   type: "fill",
+          //   source: "globe",
+          //   sourceLayer: "countries",
+          //   paint: {
+          //     "fill-color": fillStateColor("#ffff0077"),
+          //   },
+          //   maxzoom: 3,
+          //   terrain: {
+          //     heightOffset: 10,
+          //   },
+          // },
+        ],
+      });
+
+      for (const [layerId, useBufferPrimitive] of bufferLayerOverrides) {
+        manager.setLayerStyle(layerId, { useBufferPrimitive });
       }
 
-      const handler = new Cesium.ScreenSpaceEventHandler(viewer.canvas);
-      handler.setInputAction((click) => {
-        if (bufferValidationBusy) {
-          return;
-        }
-        const picked = viewer.scene.pick(click.position);
-        showPickResult(picked);
-        setSelectedTarget(
-          getFeatureStateTarget(manager.resolvePickedFeature(picked)),
-        );
+      updateBackendUI(backend);
+    }
 
-        const ray = viewer.camera.getPickRay(click.position);
-        const cartesian = viewer.scene.globe.pick(ray, viewer.scene);
-        if (Cesium.defined(cartesian)) {
-          highlightPosition(cartesian);
+    window._test = () => {
+      if (plotHighlightTimer !== undefined) {
+        return;
+      }
+      plotHighlightTimer = window.setInterval(() => {
+        const ids = new Set();
+        const base = Math.round(Math.random() * 3) * 1_000_000 + 4_000_000;
+        while (ids.size < 500_000) {
+          ids.add(ids.size + base);
         }
-      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+        manager.setConfigProperty(plotHighlightConfigKey, [...ids]); // setConfigProperty 和 setLayerStyle 使用场景见 README.md
+        // manager.setLayerStyle("res_parent_plot-fill", {
+        //   paint: {
+        //     "fill-color": Cesium.Color.fromRandom().toCssColorString(),
+        //   },
+        // });
+      }, 5000);
+      document.getElementById("btnPlotHighlightTest").textContent =
+        "停止高亮测试";
+    };
 
-      handler.setInputAction((movement) => {
-        if (bufferValidationBusy) {
-          return;
+    window._stopTest = () => {
+      window.clearInterval(plotHighlightTimer);
+      plotHighlightTimer = undefined;
+      manager.setConfigProperty(plotHighlightConfigKey, []);
+      document.getElementById("btnPlotHighlightTest").textContent =
+        "开始高亮测试";
+    };
+
+    document
+      .getElementById("btnPlotHighlightTest")
+      .addEventListener("click", () => {
+        if (plotHighlightTimer === undefined) {
+          window._test();
+        } else {
+          window._stopTest();
         }
-        const picked = viewer.scene.pick(movement.endPosition);
-        setHoverTarget(
-          getFeatureStateTarget(manager.resolvePickedFeature(picked)),
-        );
-      }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+      });
 
+    function updateBackendUI(backend) {
+      document.getElementById("backendLabel").textContent = backend;
       document
         .getElementById("btnInstances")
-        .addEventListener("click", () => switchBackend("instances"));
+        .classList.toggle("active", backend === "instances");
       document
         .getElementById("btnPacked")
-        .addEventListener("click", () => switchBackend("packed"));
-      document.getElementById("btnClear").addEventListener("click", () => {
-        setHoverTarget(undefined);
-        setSelectedTarget(undefined);
-        clearHighlight();
-        document.getElementById("pickResult").textContent = "{}";
-      });
+        .classList.toggle("active", backend === "packed");
 
-      switchBackend("instances");
-
-      const bufferTestLayer = document.getElementById("bufferTestLayer");
-      for (const layer of manager
-        .getStyle()
-        .layers.filter(
-          (layer) => layer.type === "fill" || layer.type === "line",
-        )) {
-        const option = document.createElement("option");
-        option.value = layer.id;
-        option.textContent = layer.id;
-        bufferTestLayer.append(option);
+      const statusEl = document.getElementById("pickStatus");
+      if (backend === "instances") {
+        statusEl.textContent =
+          "instances 后端：点击地图要素可拾取到 feature id 与属性。";
+        statusEl.style.color = "#90ee90";
+      } else {
+        statusEl.textContent =
+          "packed 后端：为降低开销已禁用逐要素拾取，点击将返回 undefined。";
+        statusEl.style.color = "#ffcc00";
       }
-      bufferTestLayer.value = "res_org_gr-level2-fill";
-      const bufferSwitch = document.getElementById("useBufferPrimitive");
-      const bufferCompare = document.getElementById("compareBufferPolygons");
-      const bufferStatus = document.getElementById("bufferValidationStatus");
-      const bufferResult = document.getElementById("bufferValidationResult");
+    }
 
-      bufferTestLayer.addEventListener("change", () => {
-        const layer = manager
-          .getStyle()
-          .layers.find((item) => item.id === bufferTestLayer.value);
-        bufferSwitch.checked = layer?.useBufferPrimitive === true;
-        bufferStatus.textContent = "在有效视野内运行对比。";
-        bufferResult.textContent = "";
-      });
-      bufferSwitch.checked =
-        manager
-          .getStyle()
-          .layers.find((layer) => layer.id === bufferTestLayer.value)
-          ?.useBufferPrimitive === true;
+    function clearHighlight() {
+      if (Cesium.defined(highlightPoint)) {
+        viewer.entities.remove(highlightPoint);
+        highlightPoint = undefined;
+      }
+    }
 
-      bufferSwitch.addEventListener("change", () => {
-        const useBufferPrimitive = bufferSwitch.checked;
-        bufferLayerOverrides.set(bufferTestLayer.value, useBufferPrimitive);
-        manager.setLayerStyle(bufferTestLayer.value, { useBufferPrimitive });
-      });
+    function showPickResult(picked) {
+      const resultEl = document.getElementById("pickResult");
+      const feature = manager.resolvePickedFeature(picked);
+      if (!Cesium.defined(feature)) {
+        resultEl.textContent = "（未拾取到任何要素）";
+        return;
+      }
+      resultEl.textContent = JSON.stringify(feature, null, 2);
+    }
 
-      bufferCompare.addEventListener("click", async () => {
-        const cameraInputs =
-          viewer.scene.screenSpaceCameraController.enableInputs;
-        bufferValidationBusy = true;
-        bufferTestLayer.disabled = true;
-        bufferSwitch.disabled = true;
-        bufferCompare.disabled = true;
+    function getFeatureStateTarget(feature) {
+      if (!Cesium.defined(feature) || !Cesium.defined(feature.id)) {
+        return undefined;
+      }
+      return {
+        source: feature.sourceId,
+        sourceLayer: feature.sourceLayer,
+        id: feature.id,
+      };
+    }
+
+    function sameTarget(left, right) {
+      return (
+        left?.source === right?.source &&
+        left?.sourceLayer === right?.sourceLayer &&
+        left?.id === right?.id &&
+        typeof left?.id === typeof right?.id
+      );
+    }
+
+    function setHoverTarget(target) {
+      if (sameTarget(hoveredTarget, target)) {
+        return;
+      }
+      if (hoveredTarget) {
+        manager.removeFeatureState(hoveredTarget, "hover");
+      }
+      hoveredTarget = target;
+      if (hoveredTarget) {
+        manager.setFeatureState(hoveredTarget, { hover: true });
+      }
+    }
+
+    function setSelectedTarget(target) {
+      if (sameTarget(selectedTarget, target)) {
+        return;
+      }
+      if (selectedTarget) {
+        manager.removeFeatureState(selectedTarget, "selected");
+      }
+      selectedTarget = target;
+      if (selectedTarget) {
+        manager.setFeatureState(selectedTarget, { selected: true });
+      }
+    }
+
+    function highlightPosition(cartesian) {
+      clearHighlight();
+      highlightPoint = viewer.entities.add(
+        new Cesium.Entity({
+          position: cartesian,
+          point: {
+            pixelSize: 10,
+            color: Cesium.Color.BLUE,
+            outlineColor: Cesium.Color.WHITE,
+            outlineWidth: 2,
+          },
+        }),
+      );
+    }
+
+    function pickAt(position) {
+      const { scene } = viewer;
+      const size = previousView
+        ? VectorTileSplitter.pickWidth(position.x, viewer.canvas.clientWidth, scene.drawingBufferWidth, scene.splitPosition)
+        : undefined;
+      return scene.pick(position, size, size);
+    }
+
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.canvas);
+    handler.setInputAction((click) => {
+      if (bufferValidationBusy) {
+        return;
+      }
+      const picked = pickAt(click.position);
+      showPickResult(picked);
+      setSelectedTarget(
+        getFeatureStateTarget(manager.resolvePickedFeature(picked)),
+      );
+
+      if (previousView) {
+        return;
+      }
+      const ray = viewer.camera.getPickRay(click.position);
+      const cartesian = viewer.scene.globe.pick(ray, viewer.scene);
+      if (Cesium.defined(cartesian)) {
+        highlightPosition(cartesian);
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    handler.setInputAction((movement) => {
+      if (bufferValidationBusy) {
+        return;
+      }
+      const picked = pickAt(movement.endPosition);
+      setHoverTarget(
+        getFeatureStateTarget(manager.resolvePickedFeature(picked)),
+      );
+    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+
+    document
+      .getElementById("btnInstances")
+      .addEventListener("click", () => switchBackend("instances"));
+    document
+      .getElementById("btnPacked")
+      .addEventListener("click", () => switchBackend("packed"));
+    document.getElementById("btnClear").addEventListener("click", () => {
+      setHoverTarget(undefined);
+      setSelectedTarget(undefined);
+      clearHighlight();
+      document.getElementById("pickResult").textContent = "{}";
+    });
+
+    switchBackend("instances");
+
+    const bufferTestLayer = document.getElementById("bufferTestLayer");
+    for (const layer of manager
+      .getStyle()
+      .layers.filter(
+        (layer) => layer.type === "fill" || layer.type === "line",
+      )) {
+      const option = document.createElement("option");
+      option.value = layer.id;
+      option.textContent = layer.id;
+      bufferTestLayer.append(option);
+    }
+    bufferTestLayer.value = "res_org_gr-level2-fill";
+    const bufferSwitch = document.getElementById("useBufferPrimitive");
+    const bufferCompare = document.getElementById("compareBufferPolygons");
+    const bufferStatus = document.getElementById("bufferValidationStatus");
+    const bufferResult = document.getElementById("bufferValidationResult");
+
+    bufferTestLayer.addEventListener("change", () => {
+      const layer = manager
+        .getStyle()
+        .layers.find((item) => item.id === bufferTestLayer.value);
+      bufferSwitch.checked = layer?.useBufferPrimitive === true;
+      bufferStatus.textContent = "在有效视野内运行对比。";
+      bufferResult.textContent = "";
+    });
+    bufferSwitch.checked =
+      manager
+        .getStyle()
+        .layers.find((layer) => layer.id === bufferTestLayer.value)
+        ?.useBufferPrimitive === true;
+
+    bufferSwitch.addEventListener("change", () => {
+      const useBufferPrimitive = bufferSwitch.checked;
+      bufferLayerOverrides.set(bufferTestLayer.value, useBufferPrimitive);
+      manager.setLayerStyle(bufferTestLayer.value, { useBufferPrimitive });
+    });
+
+    bufferCompare.addEventListener("click", async () => {
+      const cameraInputs =
+        viewer.scene.screenSpaceCameraController.enableInputs;
+      bufferValidationBusy = true;
+      bufferTestLayer.disabled = true;
+      bufferSwitch.disabled = true;
+      bufferCompare.disabled = true;
+      for (const button of document.querySelectorAll("#toolbar button")) {
+        button.disabled = true;
+      }
+      viewer.scene.screenSpaceCameraController.enableInputs = false;
+      bufferStatus.textContent = "对比运行中，请勿操作相机。";
+      bufferResult.textContent = "";
+      try {
+        const result =
+          await window._vectorTileBenchmark.compareBufferPolygons(
+            [bufferTestLayer.value],
+            "current",
+            { fillColor: "#3388ff80", lineColor: "#ffcc00ff" },
+          );
+        window._bufferPolygonComparison = result;
+        bufferStatus.textContent = result.comparable
+          ? "对比完成，已恢复原配置。"
+          : "结果不可比：请检查视野、加载是否超时及 Buffer 是否实际提交。";
+        bufferResult.textContent = [
+          "                     原有面       Buffer 面",
+          `加载时间（ms）       ${result.primitives.loadMs.toFixed(1)}       ${result.buffer.loadMs.toFixed(1)}`,
+          `稳定帧平均耗时（ms） ${result.primitives.steady.frameCpu.averageMs.toFixed(2)}       ${result.buffer.steady.frameCpu.averageMs.toFixed(2)}`,
+          `平均绘制命令数       ${result.primitives.steady.averageCommands.toFixed(1)}       ${result.buffer.steady.averageCommands.toFixed(1)}`,
+          `加载瓦片数           ${result.primitives.backend.tileLevels.tiles}       ${result.buffer.backend.tileLevels.tiles}`,
+          `p95       ${result.primitives.steady.frameCpu.p95Ms.toFixed(2)}       ${result.buffer.steady.frameCpu.p95Ms.toFixed(2)}`,
+          `Buffer 面数 / 提交数：${result.buffer.buffer.polygons} / ${result.buffer.buffer.submissions}`,
+          `Buffer 线片段（线 / 轮廓）/ 提交数：${result.buffer.buffer.polyline.createdLine} / ${result.buffer.buffer.polyline.createdOutline} / ${result.buffer.buffer.polyline.submissions}`,
+        ].join("\n");
+      } catch (error) {
+        bufferStatus.textContent = `对比失败：${error.message}`;
+      } finally {
+        bufferValidationBusy = false;
+        viewer.scene.screenSpaceCameraController.enableInputs = cameraInputs;
+        bufferTestLayer.disabled = false;
+        bufferSwitch.disabled = false;
+        bufferCompare.disabled = false;
         for (const button of document.querySelectorAll("#toolbar button")) {
-          button.disabled = true;
+          button.disabled = false;
         }
-        viewer.scene.screenSpaceCameraController.enableInputs = false;
-        bufferStatus.textContent = "对比运行中，请勿操作相机。";
-        bufferResult.textContent = "";
-        try {
-          const result =
-            await window._vectorTileBenchmark.compareBufferPolygons(
-              [bufferTestLayer.value],
-              "current",
-              { fillColor: "#3388ff80", lineColor: "#ffcc00ff" },
-            );
-          window._bufferPolygonComparison = result;
-          bufferStatus.textContent = result.comparable
-            ? "对比完成，已恢复原配置。"
-            : "结果不可比：请检查视野、加载是否超时及 Buffer 是否实际提交。";
-          bufferResult.textContent = [
-            "                     原有面       Buffer 面",
-            `加载时间（ms）       ${result.primitives.loadMs.toFixed(1)}       ${result.buffer.loadMs.toFixed(1)}`,
-            `稳定帧平均耗时（ms） ${result.primitives.steady.frameCpu.averageMs.toFixed(2)}       ${result.buffer.steady.frameCpu.averageMs.toFixed(2)}`,
-            `平均绘制命令数       ${result.primitives.steady.averageCommands.toFixed(1)}       ${result.buffer.steady.averageCommands.toFixed(1)}`,
-            `加载瓦片数           ${result.primitives.backend.tileLevels.tiles}       ${result.buffer.backend.tileLevels.tiles}`,
-            `p95       ${result.primitives.steady.frameCpu.p95Ms.toFixed(2)}       ${result.buffer.steady.frameCpu.p95Ms.toFixed(2)}`,
-            `Buffer 面数 / 提交数：${result.buffer.buffer.polygons} / ${result.buffer.buffer.submissions}`,
-            `Buffer 线片段（线 / 轮廓）/ 提交数：${result.buffer.buffer.polyline.createdLine} / ${result.buffer.buffer.polyline.createdOutline} / ${result.buffer.buffer.polyline.submissions}`,
-          ].join("\n");
-        } catch (error) {
-          bufferStatus.textContent = `对比失败：${error.message}`;
-        } finally {
-          bufferValidationBusy = false;
-          viewer.scene.screenSpaceCameraController.enableInputs = cameraInputs;
-          bufferTestLayer.disabled = false;
-          bufferSwitch.disabled = false;
-          bufferCompare.disabled = false;
-          for (const button of document.querySelectorAll("#toolbar button")) {
-            button.disabled = false;
-          }
-        }
-      });
+      }
+    });
 
-      viewer.scene.postRender.addEventListener(() => {
-        const diagnostics = manager.diagnostics.snapshot();
-        document.getElementById("diagnosticsResult").textContent =
-          JSON.stringify(diagnostics, null, 2);
-      });
-    </script>
-  </body>
+    if (new URLSearchParams(location.search).has("split")) {
+      splitButton.click();
+    }
+
+    viewer.scene.postRender.addEventListener(() => {
+      const diagnostics = manager.diagnostics.snapshot();
+      document.getElementById("diagnosticsResult").textContent =
+        JSON.stringify(diagnostics, null, 2);
+    });
+  </script>
+</body>
+
 </html>

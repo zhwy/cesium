@@ -32,6 +32,7 @@
       layout: {},
       paint: {},
       terrain: {},
+      splitDirection: "none",
       useBufferPrimitive: false,
       visibility: true,
       metadata: {},
@@ -48,6 +49,24 @@
 - `sourceLayer`：PBF 瓦片内部的 source-layer 名称，必须和数据里的一致。
 
 `source` 决定从哪个数据源取瓦片，`sourceLayer` 决定从瓦片里读哪一层要素，`id` 决定当前样式图层本身的身份。
+
+### 按图层左右分屏
+
+| 图层顶层字段 | 取值 | 默认值 | 生效内容 |
+| --- | --- | --- | --- |
+| `splitDirection` | `"left"`、`"right"`、`"none"` | `"none"` | circle 圆点、symbol 图标 |
+
+这是 LoadVectorTile 的扩展。只接受小写常量字符串。左右两侧共用场景的一条竖直分隔线，`none` 在两侧显示。图文混合时仅裁剪图标，文字、描边和背景保持全屏，仍可拾取可见文字。纯文字、线、面及轮廓保留方向配置，本期不裁剪。图层显隐、缩放范围和深度遮挡仍然生效。
+
+下面的 `layers` 片段让同源圆点分别在左右两侧显示，地名保持全屏。
+
+```json
+[
+  {"id":"west","source":"places","sourceLayer":"poi","type":"circle","splitDirection":"left","paint":{"circle-color":"#008f96"}},
+  {"id":"east","source":"places","sourceLayer":"poi","type":"circle","splitDirection":"right","paint":{"circle-color":"#d46023"}},
+  {"id":"names","source":"places","sourceLayer":"poi","type":"symbol","layout":{"text-field":["get","name"]}}
+]
+```
 
 ### 按图层启用 BufferPolygon / BufferPolyline
 
@@ -157,6 +176,20 @@ const feature = manager.resolvePickedFeature(picked);
 样式表达式中 `["get", "field"]`、`["has", "field"]` 会被静态收集；动态属性名无法静态判断时会回退为保留全部属性，以保证样式正确。
 
 ## 5. 样式热更新矩阵
+
+修改单个图层方向时，已提交的 Billboard 会原地更新。恢复 `"none"` 即可取消该图层裁剪。仅方向变化不会触发下载、解码或建桶。若同时修改过滤条件等结构字段，仍按原规则重建。
+
+```js
+manager.setLayerStyle("west", { splitDirection: "right" });
+manager.setLayerStyle("west", { splitDirection: "none" });
+```
+
+拖动时只更新场景比例并请求渲染。比例由应用管理，不写入样式文档。它也会移动同场景其他已分屏内容的分隔线。
+
+```js
+viewer.scene.splitPosition = 0.4;
+viewer.scene.requestRender();
+```
 
 `manager.setLayerStyle(layerId, patch)` 会先规范化并分类差异：
 

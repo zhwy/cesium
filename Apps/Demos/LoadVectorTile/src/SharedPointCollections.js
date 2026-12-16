@@ -235,6 +235,17 @@ function normalizePointDescriptor(descriptor) {
   };
 }
 
+function setHandleImage(handle, options) {
+  if (options.imageId === undefined || typeof handle.setImage !== "function") {
+    return false;
+  }
+  // The Billboard.image setter would assign a fresh GUID and bypass atlas reuse.
+  if (handle.image !== options.imageId) {
+    handle.setImage(options.imageId, options.image);
+  }
+  return true;
+}
+
 function updateHandles(handles, descriptors, properties, images) {
   const length = Math.min(handles.length, descriptors.length);
   for (let i = 0; i < length; ++i) {
@@ -243,6 +254,9 @@ function updateHandles(handles, descriptors, properties, images) {
       for (let j = 0; j < properties.length; ++j) {
         const property = properties[j];
         if (Object.prototype.hasOwnProperty.call(options, property)) {
+          if (property === "image" && setHandleImage(handles[i], options)) {
+            continue;
+          }
           // Billboard.image returns an atlas id for canvas and image sources.
           const trackImage = images && property === "image";
           const current = trackImage
@@ -259,7 +273,9 @@ function updateHandles(handles, descriptors, properties, images) {
       }
     } else {
       const descriptor = normalizePointDescriptor(descriptors[i]);
-      Object.assign(handles[i], descriptor.options);
+      const { image, imageId, ...rest } = descriptor.options;
+      const useSetImage = setHandleImage(handles[i], { image, imageId });
+      Object.assign(handles[i], useSetImage ? rest : descriptor.options);
       if (images && Object.hasOwn(descriptor.options, "image")) {
         images.set(handles[i], descriptor.options.image);
       }

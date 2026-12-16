@@ -64,6 +64,11 @@ const baseContext = {
     internal: true,
   });
   assert.deepEqual(registry.resolve({ primitive: emptyHandle }).properties, {});
+  registry.unregister(allHandle);
+  assert.equal(registry.resolve({ primitive: allHandle }), undefined);
+  const disabled = {};
+  registry.registerPoint(disabled, undefined, 0);
+  assert.equal(registry.resolve({ primitive: disabled }), undefined);
   assert.equal(registry.resolve({ primitive: {} }), undefined);
 }
 

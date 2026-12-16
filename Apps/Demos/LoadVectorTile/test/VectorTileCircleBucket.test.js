@@ -123,6 +123,7 @@ const { default: VectorTileCircleBucket } =
 
 {
   const styleRule = {
+    splitDirection: "left",
     id: "city-circle",
     type: "circle",
     sourceLayer: "places",
@@ -183,6 +184,7 @@ const { default: VectorTileCircleBucket } =
   assert.equal(bucket.length, 2);
   assert.equal(bucket.primitives.length, 0);
   assert.equal(bucket.pointDescriptors.billboards.length, 2);
+  assert.equal(bucket.pointDescriptors.billboards[0].splitDirection, -1);
   assert.equal(bucket.pointDescriptors.billboards[0].width, 16);
   assert.equal(bucket.pointDescriptors.billboards[0].height, 16);
   assert.equal(

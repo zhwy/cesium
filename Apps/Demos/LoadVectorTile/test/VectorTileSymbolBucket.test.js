@@ -98,6 +98,7 @@ const { default: VectorTileSymbolBucket } =
 {
   const bucket = new VectorTileSymbolBucket(
     {
+      splitDirection: "right",
       id: "poi-symbol",
       type: "symbol",
       sourceLayer: "poi",
@@ -202,6 +203,8 @@ const { default: VectorTileSymbolBucket } =
     "number",
   );
 
+  assert.equal(bucket.pointDescriptors.billboards[0].splitDirection, 1);
+  assert.equal("splitDirection" in bucket.pointDescriptors.labels[0], false);
   assert.equal(bucket.pointDescriptors.labels.length, 1);
   assert.equal(bucket.pointDescriptors.labels[0].id, 0);
   assert.equal(bucket.pointDescriptors.labels[0].text, "Beijing");

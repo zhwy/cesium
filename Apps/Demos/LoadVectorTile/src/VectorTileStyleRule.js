@@ -18,12 +18,14 @@ import CommonUtils from "./CommonUtils.js";
  * @param {object} [layer.terrain] 地形相关配置。
  * @param {boolean} [layer.visibility=true] 是否可见。
  * @param {boolean} [layer.useBufferPrimitive=false] fill/line 图层是否使用 Buffer 后端（fill 用 BufferPolygon，fill 轮廓与 line 用 BufferPolyline）；circle/symbol 忽略该字段。
+ * @param {"none"|"left"|"right"} [layer.splitDirection="none"] 圆点与图标的分屏方向。
  * @param {object} [layer.metadata] 自定义元数据。
  */
 class VectorTileStyleRule {
   constructor(layer) {
     this.id = layer.id;
     this.type = layer.type;
+    this.splitDirection = layer.splitDirection ?? "none";
     this.useBufferPrimitive = layer.useBufferPrimitive ?? false;
     this.source = layer.source;
     this.sourceLayer = layer.sourceLayer;
@@ -41,6 +43,7 @@ class VectorTileStyleRule {
     return {
       id: this.id,
       type: this.type,
+      splitDirection: this.splitDirection,
       useBufferPrimitive: this.useBufferPrimitive,
       source: this.source,
       sourceLayer: this.sourceLayer,

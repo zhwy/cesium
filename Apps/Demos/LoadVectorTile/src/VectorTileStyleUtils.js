@@ -1,4 +1,5 @@
 import VectorTileStyleExpressionUtils from "./VectorTileStyleExpressionUtils.js";
+import VectorTileSplitter from "./VectorTileSplitter.js";
 import CommonUtils from "./CommonUtils.js";
 import VectorTileFeatureStateUtils from "./VectorTileFeatureStateUtils.js";
 import VectorTileGeometryPlacementUtils from "./VectorTileGeometryPlacementUtils.js";
@@ -93,6 +94,7 @@ class VectorTileStyleUtils {
       previousLayer?.type === nextLayer?.type &&
       changedPaths.every(
         (path) =>
+          path === "splitDirection" ||
           path === "visibility" ||
           (path.startsWith("paint.") &&
             colorProperties?.has(path.slice("paint.".length))),
@@ -292,6 +294,7 @@ function normalizeLayers(layers, sources) {
 
     return {
       id,
+      splitDirection: VectorTileSplitter.normalize(layer.splitDirection, id),
       useBufferPrimitive: layer.useBufferPrimitive ?? false,
       type,
       source: layer.source,

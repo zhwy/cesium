@@ -1,9 +1,29 @@
 import assert from "node:assert/strict";
+import ImageryState from "../../../../packages/engine/Source/Scene/ImageryState.js";
 import VectorTilePbfCache from "../src/VectorTilePbfCache.js";
 import VectorTilePrimitiveBucket from "../src/VectorTilePrimitiveBucket.js";
 import VectorTileDecoder from "../src/VectorTileDecoder.js";
 
 const { default: VectorTileLayer } = await import("../src/VectorTileLayer.js");
+{
+  const plan = { changedPaths: ["splitDirection"] };
+  const layer = new VectorTileLayer(createProvider(), {
+    scene: {},
+    styleDocument: createStyleDocument("red"),
+  });
+  const tile = layer.getVectorTileFromCache(1, 2, 0);
+  tile.state = ImageryState.READY;
+  const rule = { id: "unbuilt", type: "circle", visibility: true };
+  assert.equal(layer.refineStyleLayerUpdatePlan(plan, rule), plan);
+  assert.equal(
+    layer.refineStyleLayerUpdatePlan(
+      { changedPaths: ["splitDirection", "visibility"] },
+      rule,
+    ).reason,
+    "MISSING_BUCKET",
+  );
+}
+
 const getStyleRulesForBuild = VectorTileLayer.getStyleRulesForBuild;
 const getStyleRulesForDecode = VectorTileLayer.getStyleRulesForDecode;
 const Cesium = await import("../../../../Build/CesiumUnminified/index.js");

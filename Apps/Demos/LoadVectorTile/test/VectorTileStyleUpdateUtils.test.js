@@ -81,6 +81,29 @@ for (const mutate of [
 
 console.log("VectorTile style update utils tests passed.");
 
+{
+  const layer = { ...createLayer("circle"), splitDirection: "left" };
+  const classify = (patch) =>
+    VectorTileStyleUtils.createVectorTileStyleUpdatePlan(layer, {
+      ...layer,
+      splitDirection: "right",
+      ...patch,
+    }).type;
+  assert.equal(
+    classify({ splitDirection: "left" }),
+    VectorTileStyleUpdateType.NO_OP,
+  );
+  assert.equal(classify({}), VectorTileStyleUpdateType.IN_PLACE_APPEARANCE);
+  assert.equal(
+    classify({ paint: { "circle-color": "blue" } }),
+    VectorTileStyleUpdateType.IN_PLACE_APPEARANCE,
+  );
+  assert.equal(
+    classify({ filter: ["has", "name"] }),
+    VectorTileStyleUpdateType.REBUILD_SOURCE,
+  );
+}
+
 function createLayer(type) {
   return {
     id: `${type}-layer`,

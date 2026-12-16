@@ -1,3 +1,4 @@
+import VectorTileSplitter from "./VectorTileSplitter.js";
 import VectorTileBucketUtils from "./VectorTileBucketUtils.js";
 import VectorTileStyleExpressionUtils from "./VectorTileStyleExpressionUtils.js";
 import VectorTileFeatureStateUtils from "./VectorTileFeatureStateUtils.js";
@@ -85,6 +86,10 @@ class VectorTilePrimitiveBucket {
   addBillboardDescriptor(descriptor, featureIndex) {
     if (descriptor) {
       descriptor._vectorTileFeatureIndex = featureIndex;
+      VectorTileSplitter.applyBillboard(
+        descriptor,
+        this.styleRule.splitDirection,
+      );
       this.pointDescriptors.billboards.push(descriptor);
     }
   }
@@ -254,16 +259,34 @@ class VectorTilePrimitiveBucket {
     if (this._vectorTile?.primitiveStyleRules?.[this.id]) {
       this._vectorTile.primitiveStyleRules[this.id] = styleRule;
     }
+    const updateSplit =
+      this.pointDescriptors.billboards.length > 0 &&
+      doesPlanChangeProperty(plan, "splitDirection");
     const pointBucket = this._vectorTile?.pointBuckets?.[this.id];
     if (pointBucket) {
       pointBucket.styleRule = styleRule;
       pointBucket.updateProperties = this.getPointUpdateProperties(plan);
+      if (updateSplit) {
+        pointBucket.updateProperties.push("splitDirection");
+      }
     }
 
     let pointUpdates = 0;
     if (this.appliedPointStyleRevision < styleRevision) {
       pointUpdates =
         this.updatePointDescriptors?.(styleRule, styleRevision, plan) ?? 0;
+      // symbol 的文字与图标数量可能不同，方向更新独立于文字颜色的分批范围。
+      if (updateSplit) {
+        for (const descriptor of this.pointDescriptors.billboards) {
+          VectorTileSplitter.applyBillboard(
+            descriptor,
+            styleRule.splitDirection,
+          );
+        }
+        if (!pointUpdates) {
+          pointUpdates = this.pointDescriptors.billboards.length;
+        }
+      }
       this.appliedPointStyleRevision = styleRevision;
     }
 
