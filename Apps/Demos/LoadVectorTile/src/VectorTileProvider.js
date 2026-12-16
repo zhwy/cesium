@@ -13,39 +13,36 @@ let mvtLoaderInstance;
  *
  * @param {*} [cacheStore] 预留的缓存存储对象，当前实现未启用。
  */
-function MVTLoader(cacheStore) {
-  // 预留外部缓存存储接入点，当前版本尚未启用。
-}
-
-MVTLoader.prototype.load = function (
-  resource,
-  scheduler,
-  priority,
-  diagnostics,
-) {
-  return scheduler.schedule((context) => {
-    const promise = resource.fetchArrayBuffer();
-    context.onCancel(() => resource.request?.cancel());
-    return Promise.resolve(promise).then((arrayBuffer) => {
-      if (arrayBuffer instanceof ArrayBuffer) {
-        diagnostics?.increment("downloadedBytes", arrayBuffer.byteLength);
-      }
-      return arrayBuffer;
-    });
-  }, priority);
-};
-
-MVTLoader.prototype.clearCache = function () {
-  // 预留缓存清理入口，当前版本尚未启用。
-};
-
-MVTLoader.instance = function () {
-  if (!mvtLoaderInstance) {
-    mvtLoaderInstance = new MVTLoader();
-    // 这里预留了接入 IndexedDB 缓存的扩展位置，当前默认关闭。
+class MVTLoader {
+  constructor(cacheStore) {
+    // 预留外部缓存存储接入点，当前版本尚未启用。
   }
-  return mvtLoaderInstance;
-};
+
+  load(resource, scheduler, priority, diagnostics) {
+    return scheduler.schedule((context) => {
+      const promise = resource.fetchArrayBuffer();
+      context.onCancel(() => resource.request?.cancel());
+      return Promise.resolve(promise).then((arrayBuffer) => {
+        if (arrayBuffer instanceof ArrayBuffer) {
+          diagnostics?.increment("downloadedBytes", arrayBuffer.byteLength);
+        }
+        return arrayBuffer;
+      });
+    }, priority);
+  }
+
+  clearCache() {
+    // 预留缓存清理入口，当前版本尚未启用。
+  }
+
+  static instance() {
+    if (!mvtLoaderInstance) {
+      mvtLoaderInstance = new MVTLoader();
+      // 这里预留了接入 IndexedDB 缓存的扩展位置，当前默认关闭。
+    }
+    return mvtLoaderInstance;
+  }
+}
 
 // 初始化加载器单例。
 MVTLoader.instance();
@@ -68,150 +65,144 @@ MVTLoader.instance();
  * @param {object} [options.styleDocument] 完整样式文档；提供后会自动抽取当前 source 对应内容。
  * @param {object[]} [options.styleRules] 当未传入 `styleDocument` 时，可直接提供样式规则数组。
  */
-function VectorTileProvider(options = {}) {
-  const sourceState = getProviderSourceState(options);
-  this._sourceId = sourceState.sourceId;
-  this._source = sourceState.source;
-  this._options = {
-    ...(this._source ?? {}),
-    ...options,
-  };
-  if (this._sourceId) {
-    this._options.sourceId = this._sourceId;
-    this._options.styleSourceId = this._sourceId;
-  }
-  if (sourceState.styleDocument) {
-    this._options.styleDocument = sourceState.styleDocument;
-  }
-
-  this._tilingScheme =
-    this._options.tilingScheme ?? new WebMercatorTilingScheme();
-  this._minimumLevel = this._options.minimumLevel ?? 0;
-  this._maximumLevel = this._options.maximumLevel ?? 18;
-  this._networkScheduler =
-    this._options.networkScheduler ?? new VectorTileTaskScheduler(8);
-  this._pbfCache = this._options.pbfCache;
-  this._pbfCacheNamespace =
-    this._options.pbfCacheNamespace ?? this._sourceId ?? "";
-  this._diagnostics = this._options.diagnostics;
-
-  this._resource = new Resource({
-    url: this._options.url,
-  });
-}
-
-Object.defineProperties(VectorTileProvider.prototype, {
-  sourceId: {
-    get: function () {
-      return this._sourceId;
-    },
-  },
-  source: {
-    get: function () {
-      return this._source;
-    },
-  },
-  minimumLevel: {
-    get: function () {
-      return this._minimumLevel;
-    },
-  },
-  maximumLevel: {
-    get: function () {
-      return this._maximumLevel;
-    },
-  },
-  tilingScheme: {
-    get: function () {
-      return this._tilingScheme;
-    },
-  },
-  resource: {
-    get: function () {
-      return this._resource;
-    },
-    set: function (val) {
-      this._resource = val;
-    },
-  },
-});
-
-/**
- * 子类需实现此方法
- * @param {*} tile
- */
-VectorTileProvider.prototype.getTileResource = function (tile) {};
-
-VectorTileProvider.prototype.isTileAvailable = function (level) {
-  return level >= this._minimumLevel && level <= this._maximumLevel;
-};
-
-/**
- * 注入 manager 持有的共享 PBF cache。
- *
- * @param {VectorTilePbfCache} pbfCache 共享缓存。
- */
-VectorTileProvider.prototype.setPbfCache = function (pbfCache) {
-  this._pbfCache = pbfCache;
-};
-
-/**
- * 生成与样式内容代无关的 PBF key。带额外请求身份（例如租户 header）的
- * 自定义 provider 应覆盖此方法，并把完整数据身份纳入 key。
- *
- * @param {object} tile 瓦片坐标对象。
- * @param {Resource} resource 已解析模板值的请求资源。
- * @returns {string} PBF cache key。
- */
-VectorTileProvider.prototype.getPbfCacheKey = function (tile, resource) {
-  return JSON.stringify([
-    this._pbfCacheNamespace,
-    resource.url,
-    tile.level,
-    tile.x,
-    tile.y,
-  ]);
-};
-
-VectorTileProvider.prototype.requestTile = function (tile) {
-  if (!this.isTileAvailable(tile.level)) {
-    return;
-  }
-
-  const resource = this.getTileResource(tile);
-  if (defined(resource)) {
-    const load = (priority) =>
-      MVTLoader.instance().load(
-        resource,
-        this._networkScheduler,
-        priority,
-        this._diagnostics,
-      );
-    if (this._pbfCache) {
-      return this._pbfCache.getOrLoad(
-        this.getPbfCacheKey(tile, resource),
-        load,
-        tile.priority,
-      );
+class VectorTileProvider {
+  constructor(options = {}) {
+    const sourceState = getProviderSourceState(options);
+    this._sourceId = sourceState.sourceId;
+    this._source = sourceState.source;
+    this._options = {
+      ...(this._source ?? {}),
+      ...options,
+    };
+    if (this._sourceId) {
+      this._options.sourceId = this._sourceId;
+      this._options.styleSourceId = this._sourceId;
     }
-    return load(tile.priority);
-  }
-};
+    if (sourceState.styleDocument) {
+      this._options.styleDocument = sourceState.styleDocument;
+    }
 
-VectorTileProvider.readVectorTile = function (tile, vectorTile) {
-  const layerFeatures = {};
-  for (const layer in vectorTile.layers) {
-    if (vectorTile.layers.hasOwnProperty(layer)) {
-      const vectorTileLayer = vectorTile.layers[layer];
-      if (vectorTileLayer) {
-        layerFeatures[layer] = vectorTileLayer._features.map((f, i) =>
-          vectorTileLayer.feature(i).toGeoJSON(tile.x, tile.y, tile.level),
+    this._tilingScheme =
+      this._options.tilingScheme ?? new WebMercatorTilingScheme();
+    this._minimumLevel = this._options.minimumLevel ?? 0;
+    this._maximumLevel = this._options.maximumLevel ?? 18;
+    this._networkScheduler =
+      this._options.networkScheduler ?? new VectorTileTaskScheduler(8);
+    this._pbfCache = this._options.pbfCache;
+    this._pbfCacheNamespace =
+      this._options.pbfCacheNamespace ?? this._sourceId ?? "";
+    this._diagnostics = this._options.diagnostics;
+
+    this._resource = new Resource({
+      url: this._options.url,
+    });
+  }
+
+  get sourceId() {
+    return this._sourceId;
+  }
+
+  get source() {
+    return this._source;
+  }
+
+  get minimumLevel() {
+    return this._minimumLevel;
+  }
+
+  get maximumLevel() {
+    return this._maximumLevel;
+  }
+
+  get tilingScheme() {
+    return this._tilingScheme;
+  }
+
+  get resource() {
+    return this._resource;
+  }
+
+  set resource(val) {
+    this._resource = val;
+  }
+
+  /**
+   * 子类需实现此方法
+   * @param {*} tile
+   */
+  getTileResource(tile) {}
+
+  isTileAvailable(level) {
+    return level >= this._minimumLevel && level <= this._maximumLevel;
+  }
+
+  /**
+   * 注入 manager 持有的共享 PBF cache。
+   *
+   * @param {VectorTilePbfCache} pbfCache 共享缓存。
+   */
+  setPbfCache(pbfCache) {
+    this._pbfCache = pbfCache;
+  }
+
+  /**
+   * 生成与样式内容代无关的 PBF key。带额外请求身份（例如租户 header）的
+   * 自定义 provider 应覆盖此方法，并把完整数据身份纳入 key。
+   *
+   * @param {object} tile 瓦片坐标对象。
+   * @param {Resource} resource 已解析模板值的请求资源。
+   * @returns {string} PBF cache key。
+   */
+  getPbfCacheKey(tile, resource) {
+    return JSON.stringify([
+      this._pbfCacheNamespace,
+      resource.url,
+      tile.level,
+      tile.x,
+      tile.y,
+    ]);
+  }
+
+  requestTile(tile) {
+    if (!this.isTileAvailable(tile.level)) {
+      return;
+    }
+
+    const resource = this.getTileResource(tile);
+    if (defined(resource)) {
+      const load = (priority) =>
+        MVTLoader.instance().load(
+          resource,
+          this._networkScheduler,
+          priority,
+          this._diagnostics,
+        );
+      if (this._pbfCache) {
+        return this._pbfCache.getOrLoad(
+          this.getPbfCacheKey(tile, resource),
+          load,
+          tile.priority,
         );
       }
+      return load(tile.priority);
     }
   }
-  return layerFeatures;
-};
+
+  static readVectorTile(tile, vectorTile) {
+    const layerFeatures = {};
+    for (const layer in vectorTile.layers) {
+      if (vectorTile.layers.hasOwnProperty(layer)) {
+        const vectorTileLayer = vectorTile.layers[layer];
+        if (vectorTileLayer) {
+          layerFeatures[layer] = vectorTileLayer._features.map((f, i) =>
+            vectorTileLayer.feature(i).toGeoJSON(tile.x, tile.y, tile.level),
+          );
+        }
+      }
+    }
+    return layerFeatures;
+  }
+}
 
 function getProviderSourceState(options) {
   if (!options.styleDocument) {

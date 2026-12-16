@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import DeveloperError from "../../../../packages/core/Source/DeveloperError.js";
 
 globalThis.Cesium = {
   defined: (value) => value !== undefined && value !== null,
@@ -70,6 +71,14 @@ const { default: VectorTile } = await import("../src/VectorTile.js");
     { name: "residentFeatureTableEntries", amount: -1 },
     { name: "residentPickPropertyValues", amount: -1 },
   ]);
+  assert.equal(vectorTile.isDestroyed(), true);
+  assert.throws(() => vectorTile.destroyResources(), DeveloperError);
+  assert.throws(() => vectorTile.addReference(), DeveloperError);
+  assert.equal(vectorTile.coverageComplete, false);
+  const otherTile = new VectorTile(vectorTileLayer, 2, 2, 0);
+  otherTile.addReference();
+  assert.equal(otherTile.referenceCount, 1);
+  assert.equal(otherTile.isDestroyed(), false);
   console.log("✓ destroying a vector tile removes shared point entries first");
 }
 

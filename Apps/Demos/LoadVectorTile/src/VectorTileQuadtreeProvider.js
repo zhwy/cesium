@@ -2,7 +2,6 @@ import BoundingSphere from "../../../../packages/core/Source/BoundingSphere.js";
 import Cartesian3 from "../../../../packages/core/Source/Cartesian3.js";
 import Cartographic from "../../../../packages/core/Source/Cartographic.js";
 import defined from "../../../../packages/core/Source/defined.js";
-import destroyObject from "../../../../packages/core/Source/destroyObject.js";
 import EllipsoidalOccluder from "../../../../packages/core/Source/EllipsoidalOccluder.js";
 import Event from "../../../../packages/core/Source/Event.js";
 import Intersect from "../../../../packages/core/Source/Intersect.js";
@@ -13,6 +12,7 @@ import Visibility from "../../../../packages/core/Source/Visibility.js";
 import WebMercatorTilingScheme from "../../../../packages/engine/Source/Core/WebMercatorTilingScheme.js";
 import SceneMode from "../../../../packages/engine/Source/Scene/SceneMode.js";
 import TileBoundingRegion from "../../../../packages/engine/Source/Scene/TileBoundingRegion.js";
+import destroyVectorTileObject from "./destroyVectorTileObject.js";
 import VectorSurfaceTile from "./VectorSurfaceTile.js";
 
 /**
@@ -29,320 +29,304 @@ import VectorSurfaceTile from "./VectorSurfaceTile.js";
  * @param {number} [options.maximumScreenSpaceError=2] 四叉树 LOD 屏幕误差阈值。
  * @param {number} [options.pixelRatio=1] 设备像素比。
  */
-function VectorTileQuadtreeProvider(options = {}) {
-  this._quadtree = undefined;
-  this._vectorTileLayers = options.vectorTileLayers;
+class VectorTileQuadtreeProvider {
+  constructor(options = {}) {
+    this._quadtree = undefined;
+    this._vectorTileLayers = options.vectorTileLayers;
 
-  this._tilingScheme = options.tilingScheme || new WebMercatorTilingScheme();
-  this._errorEvent = new Event();
-  this._minimumHeight = options.minimumHeight || 0;
-  this._maximumHeight = options.maximumHeight || 0;
-  this._minimumLevel = options.minimumLevel || 0;
-  this._maximumLevel = options.maximumLevel || 20;
-  this._levelZeroMaximumError = computeMapAlignedLevelZeroGeometricError(
-    this._tilingScheme,
-    options.tileSize ?? 512,
-    options.maximumScreenSpaceError ?? 2,
-    options.pixelRatio ?? 1,
-  );
-  this.cartographicLimitRectangle = Rectangle.clone(Rectangle.MAX_VALUE);
-}
+    this._tilingScheme = options.tilingScheme || new WebMercatorTilingScheme();
+    this._errorEvent = new Event();
+    this._minimumHeight = options.minimumHeight || 0;
+    this._maximumHeight = options.maximumHeight || 0;
+    this._minimumLevel = options.minimumLevel || 0;
+    this._maximumLevel = options.maximumLevel || 20;
+    this._levelZeroMaximumError = computeMapAlignedLevelZeroGeometricError(
+      this._tilingScheme,
+      options.tileSize ?? 512,
+      options.maximumScreenSpaceError ?? 2,
+      options.pixelRatio ?? 1,
+    );
+    this.cartographicLimitRectangle = Rectangle.clone(Rectangle.MAX_VALUE);
+  }
 
-Object.defineProperties(VectorTileQuadtreeProvider.prototype, {
-  quadtree: {
-    get: function () {
-      return this._quadtree;
-    },
-    set: function (val) {
-      this._quadtree = val;
-    },
-  },
-  ready: {
-    get: function () {
-      return true;
-    },
-  },
-  tilingScheme: {
-    get: function () {
-      return this._tilingScheme;
-    },
-  },
-  vectorTileLayers: {
-    get: function () {
-      return this._vectorTileLayers;
-    },
-  },
-  errorEvent: {
-    get: function () {
-      return this._errorEvent;
-    },
-  },
-});
+  get quadtree() {
+    return this._quadtree;
+  }
 
-VectorTileQuadtreeProvider.prototype.update = function (frameState) {};
+  set quadtree(val) {
+    this._quadtree = val;
+  }
 
-VectorTileQuadtreeProvider.prototype.initialize = function (e) {};
+  get ready() {
+    return true;
+  }
 
-VectorTileQuadtreeProvider.prototype.beginUpdate = function (frameState) {};
+  get tilingScheme() {
+    return this._tilingScheme;
+  }
 
-VectorTileQuadtreeProvider.prototype.endUpdate = function (frameState) {};
+  get vectorTileLayers() {
+    return this._vectorTileLayers;
+  }
 
-VectorTileQuadtreeProvider.prototype.getLevelMaximumGeometricError = function (
-  level,
-) {
-  return this._levelZeroMaximumError / (1 << level);
-};
+  get errorEvent() {
+    return this._errorEvent;
+  }
 
-VectorTileQuadtreeProvider.prototype.loadTile = function (frameState, tile) {
-  VectorSurfaceTile.processStateMachine(
-    tile,
-    frameState,
-    this._vectorTileLayers,
-  );
-};
+  update(frameState) {}
 
-const boundingSphereScratch = new BoundingSphere();
-const rectangleIntersectionScratch = new Rectangle();
+  initialize(e) {}
 
-VectorTileQuadtreeProvider.prototype.computeTileVisibility = function (
-  tile,
-  frameState,
-  occluders,
-) {
-  const distance = this.computeDistanceToTile(tile, frameState);
-  tile._distance = distance;
+  beginUpdate(frameState) {}
 
-  const undergroundVisible = isUndergroundVisible(this, frameState);
+  endUpdate(frameState) {}
 
-  if (frameState.fog.enabled && !undergroundVisible) {
-    if (CesiumMath.fog(distance, frameState.fog.density) >= 1.0) {
-      // 瓦片已经完全淹没在雾中，直接视为不可见。
-      return Visibility.NONE;
+  getLevelMaximumGeometricError(level) {
+    return this._levelZeroMaximumError / (1 << level);
+  }
+
+  loadTile(frameState, tile) {
+    VectorSurfaceTile.processStateMachine(
+      tile,
+      frameState,
+      this._vectorTileLayers,
+    );
+  }
+
+  computeTileVisibility(tile, frameState, occluders) {
+    const distance = this.computeDistanceToTile(tile, frameState);
+    tile._distance = distance;
+
+    const undergroundVisible = isUndergroundVisible(this, frameState);
+
+    if (frameState.fog.enabled && !undergroundVisible) {
+      if (CesiumMath.fog(distance, frameState.fog.density) >= 1.0) {
+        // 瓦片已经完全淹没在雾中，直接视为不可见。
+        return Visibility.NONE;
+      }
     }
-  }
 
-  const surfaceTile = tile.data;
-  const tileBoundingRegion = surfaceTile.tileBoundingRegion;
+    const surfaceTile = tile.data;
+    const tileBoundingRegion = surfaceTile.tileBoundingRegion;
 
-  if (surfaceTile.boundingVolumeSourceTile === undefined) {
-    // 当前还无法可靠确定瓦片空间位置，保守起见视为部分可见。
-    return Visibility.PARTIAL;
-  }
+    if (surfaceTile.boundingVolumeSourceTile === undefined) {
+      // 当前还无法可靠确定瓦片空间位置，保守起见视为部分可见。
+      return Visibility.PARTIAL;
+    }
 
-  const cullingVolume = frameState.cullingVolume;
-  let boundingVolume = tileBoundingRegion.boundingVolume;
+    const cullingVolume = frameState.cullingVolume;
+    let boundingVolume = tileBoundingRegion.boundingVolume;
 
-  if (!defined(boundingVolume)) {
-    boundingVolume = tileBoundingRegion.boundingSphere;
-  }
+    if (!defined(boundingVolume)) {
+      boundingVolume = tileBoundingRegion.boundingSphere;
+    }
 
-  // 检查瓦片是否落在经纬度限制区域之外。
-  surfaceTile.clippedByBoundaries = false;
-  const clippedCartographicLimitRectangle = clipRectangleAntimeridian(
-    tile.rectangle,
-    this.cartographicLimitRectangle,
-  );
-  const areaLimitIntersection = Rectangle.simpleIntersection(
-    clippedCartographicLimitRectangle,
-    tile.rectangle,
-    rectangleIntersectionScratch,
-  );
-  if (!defined(areaLimitIntersection)) {
-    return Visibility.NONE;
-  }
-  if (!Rectangle.equals(areaLimitIntersection, tile.rectangle)) {
-    surfaceTile.clippedByBoundaries = true;
-  }
-
-  if (frameState.mode !== SceneMode.SCENE3D) {
-    boundingVolume = boundingSphereScratch;
-    BoundingSphere.fromRectangleWithHeights2D(
+    // 检查瓦片是否落在经纬度限制区域之外。
+    surfaceTile.clippedByBoundaries = false;
+    const clippedCartographicLimitRectangle = clipRectangleAntimeridian(
       tile.rectangle,
-      frameState.mapProjection,
-      tileBoundingRegion.minimumHeight,
-      tileBoundingRegion.maximumHeight,
-      boundingVolume,
+      this.cartographicLimitRectangle,
     );
-    Cartesian3.fromElements(
-      boundingVolume.center.z,
-      boundingVolume.center.x,
-      boundingVolume.center.y,
-      boundingVolume.center,
+    const areaLimitIntersection = Rectangle.simpleIntersection(
+      clippedCartographicLimitRectangle,
+      tile.rectangle,
+      rectangleIntersectionScratch,
     );
-
-    if (
-      frameState.mode === SceneMode.MORPHING &&
-      defined(surfaceTile.renderedMesh)
-    ) {
-      boundingVolume = BoundingSphere.union(
-        tileBoundingRegion.boundingSphere,
-        boundingVolume,
-        boundingVolume,
-      );
-    }
-  }
-
-  if (!defined(boundingVolume)) {
-    return Visibility.PARTIAL;
-  }
-
-  const clippingPlanes = this._clippingPlanes;
-  if (defined(clippingPlanes) && clippingPlanes.enabled) {
-    const planeIntersection =
-      clippingPlanes.computeIntersectionWithBoundingVolume(boundingVolume);
-    tile.isClipped = planeIntersection !== Intersect.INSIDE;
-    if (planeIntersection === Intersect.OUTSIDE) {
+    if (!defined(areaLimitIntersection)) {
       return Visibility.NONE;
     }
-  }
+    if (!Rectangle.equals(areaLimitIntersection, tile.rectangle)) {
+      surfaceTile.clippedByBoundaries = true;
+    }
 
-  const clippingPolygons = this._clippingPolygons;
-  if (defined(clippingPolygons) && clippingPolygons.enabled) {
-    const polygonIntersection =
-      clippingPolygons.computeIntersectionWithBoundingVolume(
-        tileBoundingRegion,
+    if (frameState.mode !== SceneMode.SCENE3D) {
+      boundingVolume = boundingSphereScratch;
+      BoundingSphere.fromRectangleWithHeights2D(
+        tile.rectangle,
+        frameState.mapProjection,
+        tileBoundingRegion.minimumHeight,
+        tileBoundingRegion.maximumHeight,
+        boundingVolume,
       );
-    tile.isClipped = polygonIntersection !== Intersect.OUTSIDE;
-    // 多边形裁剪的相交关系是按外接矩形估算的，因此这里无法提前断言瓦片是否被完全裁掉。
-  }
+      Cartesian3.fromElements(
+        boundingVolume.center.z,
+        boundingVolume.center.x,
+        boundingVolume.center.y,
+        boundingVolume.center,
+      );
 
-  let visibility;
-  const intersection = cullingVolume.computeVisibility(boundingVolume);
+      if (
+        frameState.mode === SceneMode.MORPHING &&
+        defined(surfaceTile.renderedMesh)
+      ) {
+        boundingVolume = BoundingSphere.union(
+          tileBoundingRegion.boundingSphere,
+          boundingVolume,
+          boundingVolume,
+        );
+      }
+    }
 
-  if (intersection === Intersect.OUTSIDE) {
-    visibility = Visibility.NONE;
-  } else if (intersection === Intersect.INTERSECTING) {
-    visibility = Visibility.PARTIAL;
-  } else if (intersection === Intersect.INSIDE) {
-    visibility = Visibility.FULL;
-  }
+    if (!defined(boundingVolume)) {
+      return Visibility.PARTIAL;
+    }
 
-  if (visibility === Visibility.NONE) {
+    const clippingPlanes = this._clippingPlanes;
+    if (defined(clippingPlanes) && clippingPlanes.enabled) {
+      const planeIntersection =
+        clippingPlanes.computeIntersectionWithBoundingVolume(boundingVolume);
+      tile.isClipped = planeIntersection !== Intersect.INSIDE;
+      if (planeIntersection === Intersect.OUTSIDE) {
+        return Visibility.NONE;
+      }
+    }
+
+    const clippingPolygons = this._clippingPolygons;
+    if (defined(clippingPolygons) && clippingPolygons.enabled) {
+      const polygonIntersection =
+        clippingPolygons.computeIntersectionWithBoundingVolume(
+          tileBoundingRegion,
+        );
+      tile.isClipped = polygonIntersection !== Intersect.OUTSIDE;
+      // 多边形裁剪的相交关系是按外接矩形估算的，因此这里无法提前断言瓦片是否被完全裁掉。
+    }
+
+    let visibility;
+    const intersection = cullingVolume.computeVisibility(boundingVolume);
+
+    if (intersection === Intersect.OUTSIDE) {
+      visibility = Visibility.NONE;
+    } else if (intersection === Intersect.INTERSECTING) {
+      visibility = Visibility.PARTIAL;
+    } else if (intersection === Intersect.INSIDE) {
+      visibility = Visibility.FULL;
+    }
+
+    if (visibility === Visibility.NONE) {
+      return visibility;
+    }
+
+    const ortho3D =
+      frameState.mode === SceneMode.SCENE3D &&
+      frameState.camera.frustum instanceof OrthographicFrustum;
+    if (
+      frameState.mode === SceneMode.SCENE3D &&
+      !ortho3D &&
+      defined(occluders) &&
+      !undergroundVisible
+    ) {
+      const occludeePointInScaledSpace = surfaceTile.occludeePointInScaledSpace;
+      if (!defined(occludeePointInScaledSpace)) {
+        return visibility;
+      }
+
+      if (
+        occluders.ellipsoid.isScaledSpacePointVisiblePossiblyUnderEllipsoid(
+          occludeePointInScaledSpace,
+          tileBoundingRegion.minimumHeight,
+        )
+      ) {
+        return visibility;
+      }
+
+      return Visibility.NONE;
+    }
+
     return visibility;
   }
 
-  const ortho3D =
-    frameState.mode === SceneMode.SCENE3D &&
-    frameState.camera.frustum instanceof OrthographicFrustum;
-  if (
-    frameState.mode === SceneMode.SCENE3D &&
-    !ortho3D &&
-    defined(occluders) &&
-    !undergroundVisible
-  ) {
-    const occludeePointInScaledSpace = surfaceTile.occludeePointInScaledSpace;
-    if (!defined(occludeePointInScaledSpace)) {
-      return visibility;
+  canRefine(tile) {
+    let maximumLayerLevel = -1;
+    for (let i = 0; i < this._vectorTileLayers.length; ++i) {
+      const layer = this._vectorTileLayers.get(i);
+      if (layer.show) {
+        maximumLayerLevel = Math.max(
+          maximumLayerLevel,
+          layer.vectorTileProvider.maximumLevel,
+        );
+      }
     }
 
-    if (
-      occluders.ellipsoid.isScaledSpacePointVisiblePossiblyUnderEllipsoid(
-        occludeePointInScaledSpace,
-        tileBoundingRegion.minimumHeight,
-      )
-    ) {
-      return visibility;
-    }
-
-    return Visibility.NONE;
+    return tile.level < maximumLayerLevel;
   }
 
-  return visibility;
-};
-
-VectorTileQuadtreeProvider.prototype.canRefine = function (tile) {
-  let maximumLayerLevel = -1;
-  for (let i = 0; i < this._vectorTileLayers.length; ++i) {
-    const layer = this._vectorTileLayers.get(i);
-    if (layer.show) {
-      maximumLayerLevel = Math.max(
-        maximumLayerLevel,
-        layer.vectorTileProvider.maximumLevel,
-      );
-    }
+  computeTileLoadPriority(tile) {
+    const distance = Number.isFinite(tile._distance)
+      ? tile._distance
+      : Number.MAX_SAFE_INTEGER;
+    return distance + tile.level * 0.001;
   }
 
-  return tile.level < maximumLayerLevel;
-};
-
-VectorTileQuadtreeProvider.prototype.computeTileLoadPriority = function (tile) {
-  const distance = Number.isFinite(tile._distance)
-    ? tile._distance
-    : Number.MAX_SAFE_INTEGER;
-  return distance + tile.level * 0.001;
-};
-
-VectorTileQuadtreeProvider.prototype.showTileThisFrame = function (
-  tile,
-  frameState,
-) {
-  // 预留与外部几何 primitive 集成的更新钩子，当前矢量瓦片实现暂未使用。
-};
-
-VectorTileQuadtreeProvider.prototype.computeDistanceToTile = function (
-  tile,
-  frameState,
-) {
-  // 距离值应满足以下任一条件：
-  // 1. 等于到紧包围体的真实距离；
-  // 2. 或者至少不小于这个真实距离。
-  //
-  // 当我们不知道当前瓦片自身的最小/最大高度，但知道某个祖先瓦片的高度范围时，
-  // 可以在水平方向构造紧包围体，却无法在垂直方向做到同样精确。祖先高度范围
-  // 往往会形成一个远大于实际需要的体积，使系统误以为当前瓦片离相机更近，
-  // 从而选出过细的瓦片层级。加载过细瓦片代价很高，因此这里宁可保守估算得更远一些。
-  // 虽然我们不知道子瓦片具体落在父瓦片高度范围中的什么位置，但至少知道它不可能
-  // 比离相机更远的那一侧祖先高度面还要更近。基于这个保守距离来计算，最多会让
-  // 选出的瓦片细节略显不足，但这比过细加载带来的性能成本要可控得多。
-
-  updateTileBoundingRegion(tile, this, frameState, {
-    minimumHeight: this._minimumHeight,
-    maximumHeight: this._maximumHeight,
-  });
-
-  const surfaceTile = tile.data;
-  // 这里保留了“缺失包围体来源时直接返回超远距离”的思路，
-  // 但当前实现会在更早阶段通过 PARTIAL 可见性分支做保守处理。
-
-  const tileBoundingRegion = surfaceTile.tileBoundingRegion;
-  const min = tileBoundingRegion.minimumHeight;
-  const max = tileBoundingRegion.maximumHeight;
-
-  if (surfaceTile.boundingVolumeSourceTile !== tile) {
-    const cameraHeight = frameState.camera.positionCartographic.height;
-    const distanceToMin = Math.abs(cameraHeight - min);
-    const distanceToMax = Math.abs(cameraHeight - max);
-    if (distanceToMin > distanceToMax) {
-      tileBoundingRegion.minimumHeight = min;
-      tileBoundingRegion.maximumHeight = min;
-    } else {
-      tileBoundingRegion.minimumHeight = max;
-      tileBoundingRegion.maximumHeight = max;
-    }
+  showTileThisFrame(tile, frameState) {
+    // 预留与外部几何 primitive 集成的更新钩子，当前矢量瓦片实现暂未使用。
   }
 
-  const result = tileBoundingRegion.distanceToCamera(frameState);
+  computeDistanceToTile(tile, frameState) {
+    // 距离值应满足以下任一条件：
+    // 1. 等于到紧包围体的真实距离；
+    // 2. 或者至少不小于这个真实距离。
+    //
+    // 当我们不知道当前瓦片自身的最小/最大高度，但知道某个祖先瓦片的高度范围时，
+    // 可以在水平方向构造紧包围体，却无法在垂直方向做到同样精确。祖先高度范围
+    // 往往会形成一个远大于实际需要的体积，使系统误以为当前瓦片离相机更近，
+    // 从而选出过细的瓦片层级。加载过细瓦片代价很高，因此这里宁可保守估算得更远一些。
+    // 虽然我们不知道子瓦片具体落在父瓦片高度范围中的什么位置，但至少知道它不可能
+    // 比离相机更远的那一侧祖先高度面还要更近。基于这个保守距离来计算，最多会让
+    // 选出的瓦片细节略显不足，但这比过细加载带来的性能成本要可控得多。
 
-  tileBoundingRegion.minimumHeight = min;
-  tileBoundingRegion.maximumHeight = max;
+    updateTileBoundingRegion(tile, this, frameState, {
+      minimumHeight: this._minimumHeight,
+      maximumHeight: this._maximumHeight,
+    });
 
-  return result;
-};
+    const surfaceTile = tile.data;
+    // 这里保留了“缺失包围体来源时直接返回超远距离”的思路，
+    // 但当前实现会在更早阶段通过 PARTIAL 可见性分支做保守处理。
 
-VectorTileQuadtreeProvider.prototype.isDestroyed = function () {
-  return false;
-};
+    const tileBoundingRegion = surfaceTile.tileBoundingRegion;
+    const min = tileBoundingRegion.minimumHeight;
+    const max = tileBoundingRegion.maximumHeight;
 
-VectorTileQuadtreeProvider.prototype.destroy = function () {
-  return destroyObject(this);
-};
+    if (surfaceTile.boundingVolumeSourceTile !== tile) {
+      const cameraHeight = frameState.camera.positionCartographic.height;
+      const distanceToMin = Math.abs(cameraHeight - min);
+      const distanceToMax = Math.abs(cameraHeight - max);
+      if (distanceToMin > distanceToMax) {
+        tileBoundingRegion.minimumHeight = min;
+        tileBoundingRegion.maximumHeight = min;
+      } else {
+        tileBoundingRegion.minimumHeight = max;
+        tileBoundingRegion.maximumHeight = max;
+      }
+    }
 
-VectorTileQuadtreeProvider.prototype.updateForPick = function (frameState) {};
+    const result = tileBoundingRegion.distanceToCamera(frameState);
 
-VectorTileQuadtreeProvider.prototype.cancelReprojections = function () {};
+    tileBoundingRegion.minimumHeight = min;
+    tileBoundingRegion.maximumHeight = max;
 
-VectorTileQuadtreeProvider.prototype.isUndergroundVisible =
-  isUndergroundVisible;
+    return result;
+  }
+
+  isDestroyed() {
+    return false;
+  }
+
+  destroy() {
+    return destroyVectorTileObject(this, VectorTileQuadtreeProvider.prototype);
+  }
+
+  updateForPick(frameState) {}
+
+  cancelReprojections() {}
+
+  isUndergroundVisible(tileProvider, frameState) {
+    return isUndergroundVisible(tileProvider, frameState);
+  }
+}
+
+const boundingSphereScratch = new BoundingSphere();
+const rectangleIntersectionScratch = new Rectangle();
 
 function isUndergroundVisible(tileProvider, frameState) {
   if (frameState.cameraUnderground) {

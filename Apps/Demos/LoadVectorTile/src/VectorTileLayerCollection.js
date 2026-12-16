@@ -1,7 +1,7 @@
 import defined from "../../../../packages/core/Source/defined.js";
-import destroyObject from "../../../../packages/core/Source/destroyObject.js";
 import DeveloperError from "../../../../packages/core/Source/DeveloperError.js";
 import Event from "../../../../packages/core/Source/Event.js";
+import destroyVectorTileObject from "./destroyVectorTileObject.js";
 import VectorTileLayer from "./VectorTileLayer.js";
 
 /**
@@ -144,7 +144,7 @@ class VectorTileLayerCollection {
 
   destroy() {
     this.removeAll();
-    return destroyObject(this);
+    return destroyVectorTileObject(this, VectorTileLayerCollection.prototype);
   }
 
   _update() {
