@@ -26,9 +26,9 @@ import PolylineCommon from "../Shaders/PolylineCommon.js";
 import BufferPolylineMaterial from "./BufferPolylineMaterial.js";
 import BlendOption from "./BlendOption.js";
 import BufferPrimitiveCollection from "./BufferPrimitiveCollection.js";
-import Splitter from "./Splitter.js";
+import PrimitiveSplitter from "./PrimitiveSplitter.js";
 
-const fragmentShader = Splitter.modifyFragmentShader(BufferPolylineMaterialFS);
+const fragmentShader = PrimitiveSplitter.compose(BufferPolylineMaterialFS);
 
 /** @import FrameState from "./FrameState.js"; */
 /** @import BufferPolylineCollection from "./BufferPolylineCollection.js"; */
@@ -590,7 +590,7 @@ function renderBufferPolylineCollection(collection, frameState, renderContext) {
 
   if (!defined(renderContext.command)) {
     const uniformMap = {};
-    Splitter.addUniforms(collection, uniformMap);
+    PrimitiveSplitter.bind(collection, uniformMap);
     renderContext.command = new DrawCommand({
       uniformMap,
       vertexArray: renderContext.vertexArray,

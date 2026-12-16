@@ -67,8 +67,12 @@ describe(
         expect(picked.collection).toBe(collection),
       );
       scene.splitPosition = 1;
+      const previousCommand = collection._renderContext.command;
       collection.blendOption = BlendOption.OPAQUE;
       expect(scene).toRender(hidden);
+      const command = collection._renderContext.command;
+      expect(command).not.toBe(previousCommand);
+      expect(command.uniformMap.czm_splitDirection()).toBe(SplitDirection.RIGHT);
       expect(scene).toDrillPickAndCall((picked) =>
         expect(picked.length).toBe(0),
       );

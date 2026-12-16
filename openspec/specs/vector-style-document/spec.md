@@ -552,7 +552,7 @@ The vector tile style system SHALL use normalized style documents as the source 
 #### Scenario: 同源图层独立往返
 
 - **WHEN** 同源的圆点、图标、纯文字、线和面配置不同合法方向，导出样式后重新加载
-- **THEN** 各图层分别保留自己的字符串方向，圆点、图标、实际非贴地的 Buffer 线、面及其轮廓按各自方向受裁剪，其他内容不受分屏影响，导出的图层中没有场景比例或引擎数值枚举
+- **THEN** 各图层分别保留自己的字符串方向，圆点、图标、实际非贴地的普通和 Buffer 线面及轮廓、packed 线按各自方向受裁剪，其他内容不受分屏影响，导出的图层中没有场景比例或引擎数值枚举
 
 #### Scenario: 合并与替换更新
 
@@ -561,5 +561,5 @@ The vector tile style system SHALL use normalized style documents as the source 
 
 #### Scenario: 旧样式已有显式方向
 
-- **WHEN** 加载此前保存过 `left` 或 `right` 的非贴地 Buffer 线面图层，随后把方向改为 `none`
+- **WHEN** 加载此前保存过 `left` 或 `right` 的非贴地普通或 Buffer 线面图层、packed 线图层，随后把方向改为 `none`
 - **THEN** 首次显示执行已保存方向的裁剪，改为 `none` 后恢复两侧显示，期间场景比例保持不变

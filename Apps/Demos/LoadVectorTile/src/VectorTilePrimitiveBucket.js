@@ -1,3 +1,5 @@
+import Primitive from "../../../../packages/engine/Source/Scene/Primitive.js";
+import applyAppearanceSplit from "./VectorTileAppearance.js";
 import VectorTileSplitter from "./VectorTileSplitter.js";
 import VectorTileStyleUtils from "./VectorTileStyleUtils.js";
 import VectorTileBucketUtils from "./VectorTileBucketUtils.js";
@@ -6,6 +8,20 @@ import VectorTileFeatureStateUtils from "./VectorTileFeatureStateUtils.js";
 import VectorTileBucketFallbackReason from "./VectorTileBucketFallbackReason.js";
 
 const CONFIG_COLOR_BATCH_SIZE = 32;
+
+function applyPrimitiveSplit(primitive, role, direction) {
+  if (
+    primitive instanceof Primitive &&
+    Object.hasOwn(COLOR_ROLE_PROPERTIES, role)
+  ) {
+    applyAppearanceSplit(
+      primitive.appearance,
+      VectorTileSplitter.getDirection(direction),
+    );
+    return;
+  }
+  VectorTileSplitter.applyBuffer(primitive, role, direction);
+}
 
 const COLOR_ROLE_PROPERTIES = Object.freeze({
   line: { property: "line-color", fallback: "#ffff00ff" },
@@ -65,11 +81,7 @@ class VectorTilePrimitiveBucket {
 
   addPrimitive(primitive, role = "generic", instanceFeatureIndices) {
     if (primitive) {
-      VectorTileSplitter.applyBuffer(
-        primitive,
-        role,
-        this.styleRule.splitDirection,
-      );
+      applyPrimitiveSplit(primitive, role, this.styleRule.splitDirection);
       this.primitives.push(primitive);
       this.primitiveRecords.push({
         primitive,
@@ -240,8 +252,11 @@ class VectorTilePrimitiveBucket {
   }
 
   // 缓存恢复和替换时可能没有 plan，或已跨过多次样式更新。
-  getBufferStylePlan(styleRule, plan) {
-    if (this.styleRule.splitDirection === styleRule.splitDirection) {
+  getGeometryStylePlan(styleRule, plan) {
+    if (
+      this.styleRule.splitDirection === styleRule.splitDirection &&
+      !plan?.changedPaths?.includes("splitDirection")
+    ) {
       return plan;
     }
     return VectorTileStyleUtils.createVectorTileStyleUpdatePlan(
@@ -251,6 +266,20 @@ class VectorTilePrimitiveBucket {
   }
 
   applyStyle(styleRule, styleRevision, plan) {
+    const geometry = this.type === "fill" || this.type === "line";
+    if (geometry && !this.styleRule.useBufferPrimitive) {
+      plan = this.getGeometryStylePlan(styleRule, plan);
+      // 未就绪时 styleRule 已更新，但颜色尚未写入实例。保留此前待写入的字段。
+      if (this.pendingStyleRevision !== undefined && plan?.changedPaths) {
+        const pending = this.pendingStylePlan?.changedPaths;
+        plan = pending
+          ? {
+              ...plan,
+              changedPaths: [...new Set([...pending, ...plan.changedPaths])],
+            }
+          : undefined;
+      }
+    }
     const fallbackReason = this.getStyleUpdateFallback(styleRule, plan);
     if (fallbackReason) {
       this.pendingReplacement = {
@@ -262,9 +291,8 @@ class VectorTilePrimitiveBucket {
     }
 
     const splitOnly =
-      styleRule.useBufferPrimitive &&
-      plan?.changedPaths?.length === 1 &&
-      plan.changedPaths[0] === "splitDirection";
+      geometry &&
+      plan?.changedPaths?.every((path) => path === "splitDirection");
     if (!splitOnly && this.styleRule !== styleRule) {
       this._pendingConfigColors = undefined;
     }
@@ -276,7 +304,7 @@ class VectorTilePrimitiveBucket {
     this.pendingStylePlan = plan;
     const visible = styleRule.visibility !== false;
     for (const record of this.primitiveRecords) {
-      VectorTileSplitter.applyBuffer(
+      applyPrimitiveSplit(
         record.primitive,
         record.role,
         styleRule.splitDirection,

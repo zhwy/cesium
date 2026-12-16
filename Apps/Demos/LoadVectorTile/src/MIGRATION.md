@@ -115,3 +115,80 @@ git diff --check
 | `Apps/Demos/LoadVectorTile/test/` | `VectorTileBufferPolylineLifecycle.test.js` | 分帧填充、轮廓、状态及拾取验证 |
 
 本次相对实施起点共修改 19 个文件，无新增、删除或重命名的源码文件。OpenSpec 规划和任务记录保留在源仓库。
+
+## 6. 非贴地线面共享片元扩展
+
+实施基线为 `3b71620723`，工作树只有本变更目录的 8 个未跟踪 OpenSpec 文件。以下增量依赖第 5 节，源路径和目标路径均相对各自仓库根目录。
+
+### 引擎与测试
+
+在 bdh-cesium 同路径加入组合模块、分屏定义和 `PrimitiveSplitter.js`，再更新两个渲染器。保留目标仓库原有的 `Splitter.js` 和 `PointCloud.js`，本次无需覆盖这两个文件。依赖已有 ShaderSource、DeveloperError、SplitDirection 和自动 uniform `czm_splitPosition`。旧仓库按当地模块布局调整 Core 导入。
+
+| 源及目标目录 | 文件 | 变更 | 用途 |
+| --- | --- | --- | --- |
+| `packages/engine/Source/Scene/` | `FragmentShaderPipeline.js` | 新增 | 有序组合片元处理、检测冲突及绑定参数 |
+| `packages/engine/Source/Scene/` | `FragmentShaderSplitStage.js` | 新增 | 分屏声明、严格边界判断与阴影例外 |
+| `packages/engine/Source/Scene/` | `PrimitiveSplitter.js` | 新增 | 普通线面、packed 线与非贴地 Buffer 共用的分屏入口 |
+| `packages/engine/Source/Scene/` | `renderBufferPolylineCollection.js` | 修改 | 线与轮廓改用公共组合及命令绑定 |
+| `packages/engine/Source/Scene/` | `renderBufferPolygonCollection.js` | 修改 | 面改用公共组合及命令绑定 |
+| `packages/engine/Specs/Scene/` | `renderBufferPolylineCollectionSpec.js` | 修改 | 验证线命令重建后绑定 |
+| `packages/engine/Specs/Scene/` | `renderBufferPolygonCollectionSpec.js` | 修改 | 验证面命令重建后绑定 |
+
+两个渲染器将第 5 节的 `Splitter` 调用替换为 `PrimitiveSplitter.compose` 和 `PrimitiveSplitter.bind`，避免重复包装。集合属性及复制沿用第 5 节。源仓库新增 `Apps/Demos/LoadVectorTile/test/VectorTileShader.test.js` 验证扩展顺序、冲突、新旧分屏边界一致性与参数隔离，依赖 Demo 测试环境，留在源仓库。
+
+### 图层运行时
+
+源目录 `Apps/Demos/LoadVectorTile/src/`，各文件迁至 `packages/engine/Source/Scene/VectorTile/` 下同名路径。按第 2 节调整 import，Primitive 和 PrimitiveSplitter 改从 `../` 引入。
+
+| 文件 | 变更 | 用途 |
+| --- | --- | --- |
+| `VectorTileAppearance.js` | 新增 | 按外观实例组合片元源码，共用材质时只安装一次 |
+| `VectorTileSplitter.js` | 修改 | 复用方向枚举映射，拖动时清理悬浮并请求渲染 |
+| `VectorTilePrimitiveBucket.js` | 修改 | 按真实类型同步普通线面、轮廓和 packed 图元方向，保留待处理颜色和状态 |
+| `VectorTileStyleRule.js` | 修改 | 更新方向适用范围 |
+| `VectorTileBufferPolygonBucket.js` | 修改 | 使用公共几何样式差异计算，覆盖填充与轮廓 |
+| `VectorTileBufferPolylineBucket.js` | 修改 | 线集合按已应用样式核对方向 |
+| `VectorTileLayer.js` | 修改 | 提交替换桶前同步最新版本，延迟未完成的提交 |
+
+### 示例和测试
+
+以下文件依赖源仓库的示例页面或测试环境，留在 `Apps/Demos/LoadVectorTile/`。
+
+| 文件 | 变更 | 用途 |
+| --- | --- | --- |
+| `index.html` | 修改 | 使用统一拖动入口 |
+| `README.md` | 修改 | 说明普通、packed 与 Buffer 适用范围 |
+| `STYLE.md` | 修改 | 旧样式显式方向生效，设为 none 恢复全屏 |
+| `test/VectorTileFillBucket.test.js` | 修改 | 带洞面及轮廓方向和实际贴地例外 |
+| `test/VectorTileLineBucket.test.js` | 修改 | 同一数据的三种后端、拾取回退、拖动及待处理颜色 |
+| `test/VectorTileLayer.test.js` | 修改 | 替换提交前更新与结构变化淘汰 |
+| `test/runSplitAcceptance.mjs` | 新增 | 启动 Chromium，提供固定的本地瓦片输入与 Worker |
+| `test/splitAcceptance.js` | 新增 | WebGL 像素、深度、阴影、拾取和资源计数验收 |
+| `src/MIGRATION.md` | 修改 | 文件映射、实测结果与回退步骤 |
+
+### 第 5 组源仓库验收
+
+2026-12-16 在 Windows、Node.js 24.14.0、Chromium 160.0.8195.19 和 ANGLE SwiftShader 上完成 WebGL 2 实测。固定输入通过本地 HTTP 请求和 Cesium Worker 传输，使用预解码样本替代 PBF 解析，后续 Buffer 几何准备、建桶和绘制走源仓库代码。实际 PBF 数据、硬件 GPU 和其他浏览器待测。
+
+```powershell
+npm run build
+node Apps/Demos/LoadVectorTile/build-worker.mjs
+node Apps/Demos/LoadVectorTile/test/runSplitAcceptance.mjs
+git diff --name-status --find-renames 3b71620723 -- packages/engine/Source/
+git ls-files --others --exclude-standard -- packages/engine/Source/
+```
+
+- 分隔线位置为 0、1 和片元中心时的颜色检查通过。CSS 尺寸固定为 201×161，绘图缓冲区扩大到 402×322 后，40% 分隔线仍与线面裁剪对齐。普通面和 Buffer 面叠放时，单像素和逐层拾取均排除被裁掉的上层。深度命中高程约为 248.4 米和 48.4 米。packed 线不参与拾取。主相机裁掉半透明投影图元后，独立光源相机的阴影贴图采样保持一致，关闭投影后采样发生变化。
+- 稳定帧记录 10 次绘制调用。5 次拖动和普通、packed、Buffer 的方向切换均复用程序、顶点数组和拾取身份，新增编译、链接、几何上传均为 0。瓦片请求、Worker 解码往返、图元构建各保持 3 次，重建、逐实例写入及内容版本增量均为 0。
+- 通过浏览器 Jasmine 运行相关引擎测试，141 项通过，其中 72 项为 Buffer 线面集合与渲染用例。扩展运行的阴影和点云测试中有 6 项失败，均在实施基线复现相同失败。Karma 的 ChromeHeadless 启动超时，实测使用 Playwright Chromium 加载生成的同一套测试。
+- LoadVectorTile Node 测试 81 项通过、7 项失败。7 项在基线有相同的缺失接口、模块或断言失败。运行时临时在 `Build/CesiumUnminified/` 加入 `{"type":"module"}`，用于从 Node 导入生成的 ES 模块，测试后移除。
+- 与 `3b71620723` 比对所有已跟踪差异和未跟踪文件后，`packages/engine/Source/` 有 3 个新增、2 个修改，全部对应上方引擎表中的同名目标文件。删除与重命名均为 0，GLSL、入口、Worker 和 Scene 之外的目录均无受版本控制的源码变更。
+
+### 目标合并与回退
+
+1. 在 bdh-cesium 记录迁移前提交和工作区状态。确认第 5 节的 Buffer 集合方向属性、渲染器和自动 uniform 已就位。先加入三个共享模块，再合并两个渲染器，最后映射本节的七个 VectorTile 运行时文件。按第 2 节核对直接依赖和包入口。把本次引擎和运行时改动纳入同一组提交，便于回退。
+2. 按第 4 节在目标仓库运行构建和 ESLint，将五个引擎源码文件加入 ESLint 范围。由目标构建重新生成包入口、Shader JS、Worker 和 Build 产物。用本地 MVT 检查 Worker 成功加载及解码，再检查普通、packed、Buffer 线面和轮廓、实际贴地、图标及点击拾取。
+3. 用已保存的 `left` 和 `right` 样式确认普通和 packed 线面首次显示时执行裁剪。把需要停用的图层设为 `splitDirection: "none"`，确认两侧恢复显示且分隔线比例保持原值。真实 WebGL 场景已通过方向恢复和拾取验证。
+4. 源码回退时成组撤回本节引擎和图层改动。恢复两个渲染器到第 5 节的 `Splitter` 接入，恢复六个修改的图层文件，撤回三个新引擎模块及 `VectorTileAppearance.js`，再以目标构建重新生成产物。复查原有 Buffer 分屏、图标、实际贴地及 Worker 请求。
+
+在源仓库按目标目录映射 52 个运行时模块并演练其中 7 个变更文件的导入替换，Worker 入口按第 3 节映射。迁移前进与成组回退后的模块图均通过 esbuild 打包，回退源码恢复了两个 Buffer 渲染器的旧 `Splitter` 调用。外部 PBF 依赖以目标提供的包处理。源构建和源 Worker 构建均通过。当前环境无法访问目标仓库，bdh-cesium 的实际合并、构建和 MVT 浏览器验收待在目标环境执行。

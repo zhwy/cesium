@@ -18,7 +18,7 @@ import CommonUtils from "./CommonUtils.js";
  * @param {object} [layer.terrain] 地形相关配置。
  * @param {boolean} [layer.visibility=true] 是否可见。
  * @param {boolean} [layer.useBufferPrimitive=false] fill/line 图层是否使用 Buffer 后端（fill 用 BufferPolygon，fill 轮廓与 line 用 BufferPolyline）；circle/symbol 忽略该字段。
- * @param {"none"|"left"|"right"} [layer.splitDirection="none"] 圆点、图标和非贴地 Buffer 线面及轮廓的分屏方向。
+ * @param {"none"|"left"|"right"} [layer.splitDirection="none"] 圆点、图标和非贴地普通与 Buffer 线面及轮廓、packed 线的分屏方向。
  * @param {object} [layer.metadata] 自定义元数据。
  */
 class VectorTileStyleRule {

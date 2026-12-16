@@ -280,12 +280,20 @@ const Cesium = await import("../../../../Build/CesiumUnminified/index.js");
   replacement.addPrimitive(primitive, "fill", [0]);
   const rebuild = tile.bucketRebuilds["land-fill"];
   rebuild.replacementBucket = replacement;
+  const latest = layer.getStyle();
+  latest.layers[0].splitDirection = "right";
+  layer.setStyleLayerAppearance(latest, "land-fill", {
+    type: "IN_PLACE_APPEARANCE",
+    changedPaths: ["splitDirection"],
+  });
 
   assert.equal(
     layer._commitStyleLayerBucketReplacement(tile, "land-fill", rebuild),
     true,
   );
   assert.equal(tile.buckets["land-fill"], replacement);
+  assert.equal(replacement.styleRule.splitDirection, "right");
+  assert.equal(replacement.appliedStyleRevision, 2);
   assert.deepEqual(tile.primitives["land-fill"], [primitive]);
   assert.equal(tile.builtStyleLayerIds.has("land-fill"), true);
   assert.equal(tile.bucketRebuilds["land-fill"], undefined);
@@ -391,8 +399,11 @@ const Cesium = await import("../../../../Build/CesiumUnminified/index.js");
       replacementDestroyed = true;
     },
   };
-  layer.setStyleLayerAppearance(createStyleDocument("#0000ff"), "land-fill", {
-    type: "IN_PLACE_APPEARANCE",
+  // A structural change supersedes the rebuild. An appearance update reuses it.
+  const next = createStyleDocument("#0000ff");
+  next.layers[0].useBufferPrimitive = true;
+  layer.setStyleLayerBucketRebuild(next, "land-fill", {
+    type: "REBUILD_BUCKET",
   });
 
   assert.equal(

@@ -726,7 +726,7 @@ class VectorTileLayer {
   }
 
   refineStyleLayerUpdatePlan(plan, styleRule) {
-    // 方向只影响已有的 Billboard，未建桶的图层在首次构建时读取最新规则。
+    // 方向只更新已登记的图元，未建桶的图层在首次构建时读取最新规则。
     if (
       plan.changedPaths?.length === 1 &&
       plan.changedPaths[0] === "splitDirection"
@@ -1243,6 +1243,23 @@ class VectorTileLayer {
     }
     const bucket = rebuild.replacementBucket;
     const state = this.getStyleLayerState(layerId);
+    // 异步构建可能直接提交，预热也可能刚使待写色的实例就绪。
+    if (bucket && bucket.appliedStyleRevision < state.revision) {
+      const result = bucket.applyStyle(state.rule, state.revision);
+      if (result.fallbackReason) {
+        bucket.destroy();
+        rebuild.replacementBucket = undefined;
+        rebuild.dirty = true;
+      }
+      if (
+        result.fallbackReason ||
+        result.pendingReady ||
+        !isBucketDrawable(bucket)
+      ) {
+        this._scene?.requestRender?.();
+        return false;
+      }
+    }
     if (
       bucket &&
       state.configDependencies?.size &&

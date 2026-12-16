@@ -332,12 +332,10 @@
     let previousView;
 
     function moveSplit() {
-      setHoverTarget(undefined);
       const percent = range.valueAsNumber;
       line.style.left = `${percent}%`;
       document.getElementById("splitValue").value = `${percent}%`;
-      viewer.scene.splitPosition = percent / 100;
-      viewer.scene.requestRender();
+      VectorTileSplitter.move(viewer.scene, percent / 100, setHoverTarget);
     }
 
     // 原生滑杆位于画布外层，指针捕获和取消不改变相机输入状态。
@@ -378,7 +376,7 @@
           filter: plot.filter,
           minzoom: plot.minzoom,
           terrain: { clampToGround: false },
-          useBufferPrimitive: true,
+          useBufferPrimitive: false,
         };
         const circle = {
           type: "circle",

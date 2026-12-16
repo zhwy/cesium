@@ -25,9 +25,9 @@ import BufferPolygonMaterialFS from "../Shaders/BufferPolygonMaterialFS.js";
 import BufferPolygonMaterial from "./BufferPolygonMaterial.js";
 import BlendOption from "./BlendOption.js";
 import BufferPrimitiveCollection from "./BufferPrimitiveCollection.js";
-import Splitter from "./Splitter.js";
+import PrimitiveSplitter from "./PrimitiveSplitter.js";
 
-const fragmentShader = Splitter.modifyFragmentShader(BufferPolygonMaterialFS);
+const fragmentShader = PrimitiveSplitter.compose(BufferPolygonMaterialFS);
 
 /** @import {TypedArray} from "@cesium/core"; */
 /** @import FrameState from "./FrameState.js"; */
@@ -377,7 +377,7 @@ function renderBufferPolygonCollection(collection, frameState, renderContext) {
 
   if (!defined(renderContext.command)) {
     const uniformMap = {};
-    Splitter.addUniforms(collection, uniformMap);
+    PrimitiveSplitter.bind(collection, uniformMap);
     renderContext.command = new DrawCommand({
       uniformMap,
       vertexArray: renderContext.vertexArray,

@@ -45,6 +45,7 @@ const { default: VectorTileFillBucket } =
   const bucket = new VectorTileFillBucket(
     {
       id: "land-ground",
+      splitDirection: "left",
       type: "fill",
       sourceLayer: "land",
       paint: {
@@ -65,6 +66,14 @@ const { default: VectorTileFillBucket } =
 
   assert.equal(bucket.length, 2);
   assert.equal(bucket.primitives[0].constructor.name, "GroundPrimitive");
+  assert.equal(
+    bucket.primitives[0].appearance.uniforms?.czm_splitDirection,
+    undefined,
+  );
+  assert.equal(
+    bucket.primitives[1].options.appearance.uniforms?.czm_splitDirection,
+    undefined,
+  );
   assert.ok(bucket.primitives[1] instanceof FakeGroundPolylinePrimitive);
   assert.deepEqual(
     bucket.primitiveRecords.map((record) => record.role),
@@ -163,6 +172,30 @@ const { default: VectorTileFillBucket } =
 }
 
 console.log("VectorTileFillBucket tests passed.");
+
+{
+  const bucket = new VectorTileFillBucket({
+    id: "hole",
+    type: "fill",
+    splitDirection: "right",
+    paint: { "fill-color": "#ff0000aa", "fill-outline-color": "#ffffff" },
+  }).build(
+    {
+      positions: new Float64Array([
+        0, 0, 4, 0, 4, 4, 0, 4, 0, 0, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1,
+      ]),
+      ringOffsets: new Uint32Array([0, 5, 10]),
+      polygonOffsets: new Uint32Array([0, 2]),
+      metadata: [{ properties: {} }],
+    },
+    6,
+  );
+  assert.equal(bucket.length, 2);
+  assert.equal(bucket.primitives[1].geometryInstances.length, 2);
+  for (const primitive of bucket.primitives) {
+    assert.equal(primitive.appearance.uniforms.czm_splitDirection, 1);
+  }
+}
 
 function createPolygons() {
   return {

@@ -1,6 +1,8 @@
 # Cesium 矢量瓦片加载框架
 
-## Billboard 与非贴地 Buffer 线面分屏示例
+## Billboard 与非贴地线面分屏示例
+
+普通 Primitive 和 Buffer 的非贴地线面、轮廓及 packed 线共用 `splitDirection`。packed 线保留原材质且不参与拾取。已有左右方向会直接生效，设为 `none` 恢复全屏。
 
 按下方说明构建 Worker，启动仓库开发服务器后打开 [分屏模式](./index.html?split)，也可在普通页面点“分屏示例”。需能访问 `res_parent_plot` 和 `res_parent_plot_label` 业务瓦片服务。示例定位到地块近景，沿用地块标注的过滤和贴地配置。退出时恢复进入前的相机、场景比例和所选示例后端。
 

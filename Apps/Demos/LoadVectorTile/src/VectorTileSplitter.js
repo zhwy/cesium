@@ -24,6 +24,16 @@ export default class VectorTileSplitter {
     return Math.abs(x - splitPosition * bufferWidth) <= 2 ? 1 : undefined;
   }
 
+  static getDirection(direction = "none") {
+    return directions.get(direction);
+  }
+
+  static move(scene, position, setHoverTarget) {
+    setHoverTarget(undefined);
+    scene.splitPosition = position;
+    scene.requestRender();
+  }
+
   static applyBuffer(primitive, role, direction = "none") {
     if (
       (role === "buffer-fill" ||
