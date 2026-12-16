@@ -7,6 +7,7 @@ import {
   Camera,
   HeightReference,
   SceneMode,
+  SplitDirection,
 } from "../../index.js";
 import createScene from "../../../../Specs/createScene.js";
 
@@ -31,9 +32,51 @@ describe(
     });
 
     afterEach(function () {
+      scene.splitPosition = 0.5;
       scene.primitives.removeAll();
       collection?.destroy();
       collection = undefined;
+    });
+
+    it("splits render and pick without rebuilding geometry", function () {
+      collection = new BufferPolylineCollection({
+        positionDatatype: ComponentDatatype.INT,
+        allowPicking: true,
+        splitDirection: SplitDirection.LEFT,
+      });
+      const positions = new Int32Array([0, -1000000, 0, 0, 1000000, 0]);
+      collection.add({ positions }, new BufferPolyline());
+      scene.primitives.add(collection);
+      const visible = [255, 255, 255, 255];
+      const hidden = [0, 0, 0, 255];
+      scene.splitPosition = 0;
+      expect(scene).toRender(hidden);
+      const { shaderProgram, vertexArray } = collection._renderContext;
+      const upload = spyOn(
+        vertexArray,
+        "copyAttributeFromRange",
+      ).and.callThrough();
+      scene.splitPosition = 0.4;
+      expect(scene).toRender(hidden);
+      expect(scene).toPickAndCall((picked) => expect(picked).toBeUndefined());
+      scene.splitPosition = 0.5;
+      expect(scene).toRender(visible);
+      collection.splitDirection = SplitDirection.RIGHT;
+      expect(scene).toRender(visible);
+      expect(scene).toPickAndCall((picked) =>
+        expect(picked.collection).toBe(collection),
+      );
+      scene.splitPosition = 1;
+      collection.blendOption = BlendOption.OPAQUE;
+      expect(scene).toRender(hidden);
+      expect(scene).toDrillPickAndCall((picked) =>
+        expect(picked.length).toBe(0),
+      );
+      collection.splitDirection = SplitDirection.NONE;
+      expect(scene).toRender(visible);
+      expect(collection._renderContext.shaderProgram).toBe(shaderProgram);
+      expect(collection._renderContext.vertexArray).toBe(vertexArray);
+      expect(upload).not.toHaveBeenCalled();
     });
 
     it("renders polylines", function () {

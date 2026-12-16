@@ -10,9 +10,23 @@ import {
   BufferPolylineCollection,
   BufferPolylineMaterial,
   SceneMode,
+  SplitDirection,
 } from "../../index.js";
 
 describe("Scene/BufferPolylineCollection", () => {
+  it("keeps split direction local to the collection", () => {
+    const a = new BufferPolylineCollection();
+    const b = new BufferPolylineCollection({
+      splitDirection: SplitDirection.LEFT,
+    });
+    expect(a.splitDirection).toBe(SplitDirection.NONE);
+    a.splitDirection = SplitDirection.RIGHT;
+    expect(a.splitDirection).toBe(SplitDirection.RIGHT);
+    expect(b.splitDirection).toBe(SplitDirection.LEFT);
+    a.destroy();
+    b.destroy();
+  });
+
   const materialRed = new BufferPolylineMaterial({ color: Color.RED });
   const materialGreen = new BufferPolylineMaterial({ color: Color.GREEN });
   const materialBlue = new BufferPolylineMaterial({ color: Color.BLUE });

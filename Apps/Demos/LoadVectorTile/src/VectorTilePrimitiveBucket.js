@@ -1,4 +1,5 @@
 import VectorTileSplitter from "./VectorTileSplitter.js";
+import VectorTileStyleUtils from "./VectorTileStyleUtils.js";
 import VectorTileBucketUtils from "./VectorTileBucketUtils.js";
 import VectorTileStyleExpressionUtils from "./VectorTileStyleExpressionUtils.js";
 import VectorTileFeatureStateUtils from "./VectorTileFeatureStateUtils.js";
@@ -64,6 +65,11 @@ class VectorTilePrimitiveBucket {
 
   addPrimitive(primitive, role = "generic", instanceFeatureIndices) {
     if (primitive) {
+      VectorTileSplitter.applyBuffer(
+        primitive,
+        role,
+        this.styleRule.splitDirection,
+      );
       this.primitives.push(primitive);
       this.primitiveRecords.push({
         primitive,
@@ -233,6 +239,17 @@ class VectorTilePrimitiveBucket {
     return undefined;
   }
 
+  // 缓存恢复和替换时可能没有 plan，或已跨过多次样式更新。
+  getBufferStylePlan(styleRule, plan) {
+    if (this.styleRule.splitDirection === styleRule.splitDirection) {
+      return plan;
+    }
+    return VectorTileStyleUtils.createVectorTileStyleUpdatePlan(
+      { ...this.styleRule },
+      { ...styleRule },
+    );
+  }
+
   applyStyle(styleRule, styleRevision, plan) {
     const fallbackReason = this.getStyleUpdateFallback(styleRule, plan);
     if (fallbackReason) {
@@ -244,15 +261,26 @@ class VectorTilePrimitiveBucket {
       return { fallbackReason, instanceUpdates: 0, pointUpdates: 0 };
     }
 
-    if (this.styleRule !== styleRule) {
+    const splitOnly =
+      styleRule.useBufferPrimitive &&
+      plan?.changedPaths?.length === 1 &&
+      plan.changedPaths[0] === "splitDirection";
+    if (!splitOnly && this.styleRule !== styleRule) {
       this._pendingConfigColors = undefined;
     }
     this.styleRule = styleRule;
-    this._rebuildFeatureStateBindings();
+    if (!splitOnly) {
+      this._rebuildFeatureStateBindings();
+    }
     this.pendingStyleRevision = styleRevision;
     this.pendingStylePlan = plan;
     const visible = styleRule.visibility !== false;
     for (const record of this.primitiveRecords) {
+      VectorTileSplitter.applyBuffer(
+        record.primitive,
+        record.role,
+        styleRule.splitDirection,
+      );
       record.primitive.show =
         visible && this.isPrimitiveVisible(record.primitive);
     }

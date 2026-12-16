@@ -54,9 +54,11 @@
 
 | 图层顶层字段 | 取值 | 默认值 | 生效内容 |
 | --- | --- | --- | --- |
-| `splitDirection` | `"left"`、`"right"`、`"none"` | `"none"` | circle 圆点、symbol 图标 |
+| `splitDirection` | `"left"`、`"right"`、`"none"` | `"none"` | circle 圆点、symbol 图标、非贴地 Buffer 线面及轮廓 |
 
-这是 LoadVectorTile 的扩展。只接受小写常量字符串。左右两侧共用场景的一条竖直分隔线，`none` 在两侧显示。图文混合时仅裁剪图标，文字、描边和背景保持全屏，仍可拾取可见文字。纯文字、线、面及轮廓保留方向配置，本期不裁剪。图层显隐、缩放范围和深度遮挡仍然生效。
+这是 LoadVectorTile 的扩展。只接受小写常量字符串。左右两侧共用场景的一条竖直分隔线，`none` 在两侧显示。图文混合时仅裁剪图标，文字、描边和背景保持全屏，仍可拾取可见文字。普通 Primitive、packed 线和实际贴地的 Buffer 内容保留方向配置，仍在两侧显示。图层显隐、缩放范围和深度遮挡仍然生效。
+
+启用 `useBufferPrimitive: true` 后，非贴地的独立线按 line 方向裁剪，填充和外环、洞轮廓共用 fill 方向。贴地配置加非零高度偏移而回退到非贴地时也生效。升级前已保存的左右方向会直接生效，需要全屏时请恢复 `none`。被裁掉的片元不参与拾取。分隔线附近可使用单像素拾取，避免采到另一侧。
 
 下面的 `layers` 片段让同源圆点分别在左右两侧显示，地名保持全屏。
 
@@ -65,6 +67,15 @@
   {"id":"west","source":"places","sourceLayer":"poi","type":"circle","splitDirection":"left","paint":{"circle-color":"#008f96"}},
   {"id":"east","source":"places","sourceLayer":"poi","type":"circle","splitDirection":"right","paint":{"circle-color":"#d46023"}},
   {"id":"names","source":"places","sourceLayer":"poi","type":"symbol","layout":{"text-field":["get","name"]}}
+]
+```
+
+以下图层共用 `plots` 数据源，左侧显示面和轮廓，右侧显示独立线。
+
+```json
+[
+  {"id":"west-fill","source":"plots","sourceLayer":"plot","type":"fill","useBufferPrimitive":true,"splitDirection":"left","paint":{"fill-color":"#008f9680","fill-outline-color":"#008f96"}},
+  {"id":"east-line","source":"plots","sourceLayer":"plot","type":"line","useBufferPrimitive":true,"splitDirection":"right","paint":{"line-color":"#d46023"}}
 ]
 ```
 
@@ -177,7 +188,7 @@ const feature = manager.resolvePickedFeature(picked);
 
 ## 5. 样式热更新矩阵
 
-修改单个图层方向时，已提交的 Billboard 会原地更新。恢复 `"none"` 即可取消该图层裁剪。仅方向变化不会触发下载、解码或建桶。若同时修改过滤条件等结构字段，仍按原规则重建。
+修改单个图层方向时，已提交的 Billboard 和非贴地 Buffer 集合会原地更新。恢复 `"none"` 即可取消该图层裁剪。仅方向变化不会触发下载、解码或建桶。若同时修改过滤条件等结构字段，仍按原规则重建。
 
 ```js
 manager.setLayerStyle("west", { splitDirection: "right" });

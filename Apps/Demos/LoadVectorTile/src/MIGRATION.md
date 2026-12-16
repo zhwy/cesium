@@ -67,3 +67,51 @@ git diff --check
 - 如果 Worker 已成功返回但贴地切换失败，根据渲染错误栈检查目标引擎。上次迁移遇到的
   `Cannot access 'tilesToRenderByTextureCount2' before initialization` 来自目标仓库的
   `GlobeSurfaceTileProvider.js` 中循环内的重复声明，修复后通过了同一组浏览器验证。
+
+## 5. 非贴地 Buffer 分屏增量
+
+以下按源仓库相对目录列出本次改动，目标路径相对 bdh-cesium 根目录。先合并引擎，再迁移图层代码。仅复制上文的 VectorTile 目录会遗漏集合的分屏支持。
+
+### 引擎文件
+
+以下均为修改，同路径合并。先核对目标 `packages/engine/Source/Scene/` 已有 `Splitter.js` 的 `modifyFragmentShader`、`addUniforms` 和 `SplitDirection.js`，以及渲染器的自动 uniform `czm_splitPosition`。这些依赖本次未改动。无需复制生成的 Shader JS、Build 目录或改动 Worker。
+
+| 源目录 | 文件 | 用途 |
+| --- | --- | --- |
+| `packages/engine/Source/Scene/` | `BufferPolygonCollection.js` | 面集合方向属性、构造和复制 |
+| `packages/engine/Source/Scene/` | `BufferPolylineCollection.js` | 独立线及轮廓集合方向属性、构造和复制 |
+| `packages/engine/Source/Scene/` | `renderBufferPolygonCollection.js` | 包装面片元源，绑定集合方向 |
+| `packages/engine/Source/Scene/` | `renderBufferPolylineCollection.js` | 包装线片元源，绑定集合方向 |
+| `packages/engine/Specs/Scene/` | `BufferPolygonCollectionSpec.js` | 面集合方向隔离测试 |
+| `packages/engine/Specs/Scene/` | `BufferPolylineCollectionSpec.js` | 线集合方向隔离测试 |
+| `packages/engine/Specs/Scene/` | `renderBufferPolygonCollectionSpec.js` | 面分屏、透过上层拾取和资源复用测试 |
+| `packages/engine/Specs/Scene/` | `renderBufferPolylineCollectionSpec.js` | 线分屏、拾取和资源复用测试 |
+
+### 图层运行时文件
+
+源目录为 `Apps/Demos/LoadVectorTile/src/`，以下均为修改，迁到目标 `packages/engine/Source/Scene/VectorTile/` 下的同名文件。按第 2 节调整 import，特别是 `HeightReference` 和 `SplitDirection` 从 `../` 引入。
+
+| 文件 | 用途 |
+| --- | --- |
+| `VectorTileSplitter.js` | 给实际非贴地集合设置方向枚举 |
+| `VectorTilePrimitiveBucket.js` | 登记与热更新同步方向，保留状态绑定和配置进度 |
+| `VectorTileBufferPolygonBucket.js` | 面及轮廓按桶已应用的样式核对变化 |
+| `VectorTileBufferPolylineBucket.js` | 独立线按桶已应用的样式核对变化 |
+| `VectorTileStyleRule.js` | 更新方向字段适用范围说明 |
+
+按第 4 节重建目标引擎，确认跨线的填充、洞轮廓和独立线与圆点对齐，隐藏侧不阻挡下层拾取，实际贴地仍为全屏。旧样式中已保存的左右方向将生效。需要关闭时设为 `none`，检查恢复两侧显示。源码回退时成组撤回本节引擎和图层改动后重新构建。
+
+### 留在源仓库的文件
+
+以下均为修改，供示例和源侧验证使用，无需复制到目标运行时目录。
+
+| 源目录 | 文件 | 用途 |
+| --- | --- | --- |
+| `Apps/Demos/LoadVectorTile/` | `index.html` | 地块左右分屏及交互验证 |
+| `Apps/Demos/LoadVectorTile/` | `README.md` | 分屏入口、数据及拾取复现步骤 |
+| `Apps/Demos/LoadVectorTile/` | `STYLE.md` | 配置示例、适用范围与升级提示 |
+| `Apps/Demos/LoadVectorTile/src/` | `MIGRATION.md` | 本迁移清单 |
+| `Apps/Demos/LoadVectorTile/test/` | `VectorTileBufferPolygonBucket.test.js` | 缓存、替换及样式往返验证 |
+| `Apps/Demos/LoadVectorTile/test/` | `VectorTileBufferPolylineLifecycle.test.js` | 分帧填充、轮廓、状态及拾取验证 |
+
+本次相对实施起点共修改 19 个文件，无新增、删除或重命名的源码文件。OpenSpec 规划和任务记录保留在源仓库。

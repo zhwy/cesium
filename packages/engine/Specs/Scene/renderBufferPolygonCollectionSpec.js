@@ -7,6 +7,7 @@ import {
   Camera,
   HeightReference,
   SceneMode,
+  SplitDirection,
 } from "../../index.js";
 import createScene from "../../../../Specs/createScene.js";
 
@@ -50,9 +51,85 @@ describe(
     });
 
     afterEach(function () {
+      scene.splitPosition = 0.5;
       scene.primitives.removeAll();
       collection?.destroy();
       collection = undefined;
+    });
+
+    it("splits render and pick without rebuilding geometry", function () {
+      collection = new BufferPolygonCollection({
+        positionDatatype: ComponentDatatype.INT,
+        allowPicking: true,
+        splitDirection: SplitDirection.LEFT,
+      });
+      collection.add({ positions, triangles }, new BufferPolygon());
+      scene.primitives.add(collection);
+      const visible = [255, 255, 255, 255];
+      const hidden = [0, 0, 0, 255];
+      scene.splitPosition = 0;
+      expect(scene).toRender(hidden);
+      const { shaderProgram, vertexArray } = collection._renderContext;
+      const upload = spyOn(
+        vertexArray,
+        "copyAttributeFromRange",
+      ).and.callThrough();
+      scene.splitPosition = 0.4;
+      expect(scene).toRender(hidden);
+      expect(scene).toPickAndCall((picked) => expect(picked).toBeUndefined());
+      scene.splitPosition = 0.5;
+      expect(scene).toRender(visible);
+      collection.splitDirection = SplitDirection.RIGHT;
+      expect(scene).toRender(visible);
+      expect(scene).toPickAndCall((picked) =>
+        expect(picked.collection).toBe(collection),
+      );
+      scene.splitPosition = 1;
+      collection.blendOption = BlendOption.OPAQUE;
+      expect(scene).toRender(hidden);
+      expect(scene).toDrillPickAndCall((picked) =>
+        expect(picked.length).toBe(0),
+      );
+      collection.splitDirection = SplitDirection.NONE;
+      expect(scene).toRender(visible);
+      expect(collection._renderContext.shaderProgram).toBe(shaderProgram);
+      expect(collection._renderContext.vertexArray).toBe(vertexArray);
+      expect(upload).not.toHaveBeenCalled();
+    });
+
+    it("picks through split and transparent fragments", function () {
+      const options = {
+        positionDatatype: ComponentDatatype.INT,
+        allowPicking: true,
+      };
+      const lower = new BufferPolygonCollection(options);
+      collection = new BufferPolygonCollection(options);
+      const polygon = new BufferPolygon();
+      lower.add({ positions, triangles }, polygon);
+      collection.add({ positions, triangles }, polygon);
+      scene.primitives.add(lower);
+      scene.primitives.add(collection);
+      try {
+        scene.splitPosition = 0;
+        collection.splitDirection = SplitDirection.LEFT;
+        expect(scene).toPickAndCall((picked) =>
+          expect(picked.collection).toBe(lower),
+        );
+        expect(scene).toDrillPickAndCall((hits) => {
+          expect(hits.length).toBe(1);
+          expect(hits[0].collection).toBe(lower);
+        });
+        collection.splitDirection = SplitDirection.RIGHT;
+        polygon.setMaterial(
+          new BufferPolygonMaterial({ color: Color.TRANSPARENT }),
+        );
+        expect(scene).toPickAndCall((picked) =>
+          expect(picked.collection).toBe(lower),
+        );
+      } finally {
+        scene.primitives.remove(lower);
+        lower.destroy();
+      }
     });
 
     it("renders polygons", function () {

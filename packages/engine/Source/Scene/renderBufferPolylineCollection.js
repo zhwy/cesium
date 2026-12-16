@@ -26,6 +26,9 @@ import PolylineCommon from "../Shaders/PolylineCommon.js";
 import BufferPolylineMaterial from "./BufferPolylineMaterial.js";
 import BlendOption from "./BlendOption.js";
 import BufferPrimitiveCollection from "./BufferPrimitiveCollection.js";
+import Splitter from "./Splitter.js";
+
+const fragmentShader = Splitter.modifyFragmentShader(BufferPolylineMaterialFS);
 
 /** @import FrameState from "./FrameState.js"; */
 /** @import BufferPolylineCollection from "./BufferPolylineCollection.js"; */
@@ -577,7 +580,7 @@ function renderBufferPolylineCollection(collection, frameState, renderContext) {
         defines: useFloat64 ? ["USE_FLOAT64"] : [],
       }),
       fragmentShaderSource: new ShaderSource({
-        sources: [BufferPolylineMaterialFS],
+        sources: [fragmentShader],
       }),
       attributeLocations,
     });
@@ -586,7 +589,10 @@ function renderBufferPolylineCollection(collection, frameState, renderContext) {
   const drawCount = getDrawIndexCount(collection);
 
   if (!defined(renderContext.command)) {
+    const uniformMap = {};
+    Splitter.addUniforms(collection, uniformMap);
     renderContext.command = new DrawCommand({
+      uniformMap,
       vertexArray: renderContext.vertexArray,
       renderState: renderContext.renderState,
       shaderProgram: renderContext.shaderProgram,

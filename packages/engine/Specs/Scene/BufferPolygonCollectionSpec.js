@@ -12,9 +12,23 @@ import {
   BufferPolygonMaterial,
   HeightReference,
   SceneMode,
+  SplitDirection,
 } from "../../index.js";
 
 describe("Scene/BufferPolygonCollection", () => {
+  it("keeps split direction local to the collection", () => {
+    const a = new BufferPolygonCollection();
+    const b = new BufferPolygonCollection({
+      splitDirection: SplitDirection.LEFT,
+    });
+    expect(a.splitDirection).toBe(SplitDirection.NONE);
+    a.splitDirection = SplitDirection.RIGHT;
+    expect(a.splitDirection).toBe(SplitDirection.RIGHT);
+    expect(b.splitDirection).toBe(SplitDirection.LEFT);
+    a.destroy();
+    b.destroy();
+  });
+
   const materialRed = new BufferPolygonMaterial({ color: Color.RED });
   const materialGreen = new BufferPolygonMaterial({ color: Color.GREEN });
   const materialBlue = new BufferPolygonMaterial({ color: Color.BLUE });

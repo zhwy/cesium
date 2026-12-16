@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import Cartesian3 from "../../../../packages/core/Source/Cartesian3.js";
 import VectorTileBufferPolygonGeometry from "../src/VectorTileBufferPolygonGeometry.js";
@@ -1205,4 +1206,91 @@ test("实际四叉树在子面填充完成后整体替换父覆盖", (t) => {
   for (const bucket of buckets) {
     bucket.destroy();
   }
+});
+
+test("缓存和待替换 Buffer 面首次显示同步最新方向和颜色", (t) => {
+  const manager = new VectorTileLayerManager();
+  const rule = createRule({ splitDirection: "left" });
+  manager.setStyle({
+    sources: { source: { type: "vector", url: "/{z}/{x}/{y}.pbf" } },
+    layers: [rule],
+  });
+  const runtime = manager.vectorTileLayers.get(0);
+  const tile = runtime.getVectorTileFromCache(0, 0, 2);
+  const packed = createLayer();
+  packed.bufferPolygons = [
+    VectorTileBufferPolygonGeometry.prepareLayer(
+      packed,
+      VectorTileBufferPolygonGeometry.getParameters(rule),
+    ),
+  ];
+  const decoded = { layers: { land: packed } };
+  runtime._buildTilePrimitives(tile, decoded, 2);
+  const old = tile.buckets.land;
+  fillBucket(old);
+  const primitive = old.primitives[0];
+  assert.equal(primitive.collection.splitDirection, -1);
+  const write = t.mock.method(primitive, "setColor");
+  const rev = runtime.getStyleLayerRevision("land");
+  manager.setLayerStyle("land", { splitDirection: "left" });
+  assert.equal(runtime.getStyleLayerRevision("land"), rev);
+  manager.setLayerStyle("land", { splitDirection: "right" });
+  runtime.applyPendingStyleUpdates(tile);
+  assert.equal(primitive.collection.splitDirection, 1);
+  assert.equal(write.mock.callCount(), 0);
+
+  const state = runtime.getStyleLayerState("land");
+  const rebuild = runtime._markStyleLayerBucketDirty(
+    tile,
+    "land",
+    state.revision,
+    { changedPaths: ["paint.fill-color"] },
+  );
+  rebuild.dirty = false;
+  const next = runtime._buildReplacementBucket(
+    tile,
+    decoded,
+    state.rule,
+    undefined,
+    state.revision,
+    rebuild,
+  );
+  rebuild.replacementBucket = next;
+  t.mock.method(next.primitives[0].collection, "update", () => {});
+  manager.setLayerStyle("land", { splitDirection: "left", visibility: false });
+  manager.setLayerStyle("land", {
+    paint: { "fill-color": "#00ff00ff" },
+    visibility: true,
+  });
+  runtime.applyPendingStyleUpdates(tile);
+  assert.equal(primitive.collection.splitDirection, -1);
+  assert.equal(getMaterial(old).color.green, 1);
+  assert.equal(tile.buckets.land, old);
+  runtime.processBucketRebuilds(tile, { frameNumber: 55, commandList: [] });
+  assert.equal(tile.buckets.land, next);
+  assert.equal(next.primitives[0].collection.splitDirection, -1);
+  assert.equal(getMaterial(next).color.green, 1);
+  assert.equal(manager.getStyle().layers[0].splitDirection, "left");
+  manager.removeAll();
+});
+
+test("分屏文档中的 Buffer 样式可往返，完整替换省略方向恢复 none", () => {
+  const doc = readFileSync(new URL("../STYLE.md", import.meta.url), "utf8");
+  const layers = JSON.parse(
+    doc.split("### 按图层左右分屏")[1].split("```json")[2].split("```")[0],
+  );
+  const manager = new VectorTileLayerManager();
+  manager.setStyle({
+    sources: { plots: { type: "vector", url: "/{z}/{x}/{y}.pbf" } },
+    layers,
+  });
+  manager.setStyle(manager.getStyle());
+  const directions = () =>
+    manager.getStyle().layers.map((rule) => rule.splitDirection);
+  assert.deepEqual(directions(), ["left", "right"]);
+  const replacement = { ...layers[0] };
+  delete replacement.splitDirection;
+  manager.setLayerStyle(replacement.id, replacement, false);
+  assert.deepEqual(directions(), ["none", "right"]);
+  manager.removeAll();
 });

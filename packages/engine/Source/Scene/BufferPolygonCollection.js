@@ -5,6 +5,7 @@ import BufferPrimitiveCollection from "./BufferPrimitiveCollection.js";
 import BufferPolygon from "./BufferPolygon.js";
 import renderPolygons from "./renderBufferPolygonCollection.js";
 import BufferPolygonMaterial from "./BufferPolygonMaterial.js";
+import SplitDirection from "./SplitDirection.js";
 
 /** @import BlendOption from "./BlendOption.js"; */
 /** @import { BoundingSphere } from "@cesium/core"; */
@@ -50,6 +51,7 @@ const polygonScratch = new BufferPolygon();
  *    manually, and updating it only as needed, will improve performance for larger dynamic collections.
  * @property {boolean} [debugShowBoundingVolume=false]
  * @property {BlendOption} [blendOption=BlendOption.TRANSLUCENT] Determines how primitives in the collection are blended with the scene. Must be {@link BlendOption.OPAQUE} or {@link BlendOption.TRANSLUCENT}; {@link BlendOption.OPAQUE_AND_TRANSLUCENT} is not supported.
+ * @property {SplitDirection} [splitDirection=SplitDirection.NONE] Screen side for non-draped geometry.
  * @property {HeightReference} [heightReference=HeightReference.NONE] When set to a clamping value, the
  *   collection is draped onto terrain and/or 3D Tiles, rather than drawn as geometry of its own.
  * @experimental This feature is not final and is subject to change without Cesium's standard deprecation policy.
@@ -104,6 +106,14 @@ class BufferPolygonCollection extends BufferPrimitiveCollection {
    */
   constructor(options = Frozen.EMPTY_OBJECT) {
     super(options);
+
+    /**
+     * Side of {@link Scene#splitPosition} on which to draw this collection.
+     * Draped geometry is unaffected.
+     * @type {SplitDirection}
+     * @default SplitDirection.NONE
+     */
+    this.splitDirection = options.splitDirection ?? SplitDirection.NONE;
 
     /**
      * @type {number}
@@ -264,6 +274,7 @@ class BufferPolygonCollection extends BufferPrimitiveCollection {
     return new BufferPolygonCollection({
       holeCountMax: this.holeCountMax,
       triangleCountMax: this.triangleCountMax,
+      splitDirection: this.splitDirection,
       ...this._cloneEmptyBaseArgs(options),
     });
   }

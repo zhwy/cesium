@@ -371,6 +371,15 @@
         scene.debugShowFramesPerSecond = false;
         const { sources, layers } = manager.getStyle();
         const label = layers.find((layer) => layer.id === "res_parent_plot-label");
+        const plot = layers.find((layer) => layer.id === "res_parent_plot-fill");
+        const buffer = {
+          source: plot.source,
+          sourceLayer: plot.sourceLayer,
+          filter: plot.filter,
+          minzoom: plot.minzoom,
+          terrain: { clampToGround: false },
+          useBufferPrimitive: true,
+        };
         const circle = {
           type: "circle",
           source: "res_parent_plot_label",
@@ -380,6 +389,10 @@
         };
         manager.setStyle({
           sources: {
+            res_parent_plot: {
+              ...sources.res_parent_plot,
+              allowPicking: true,
+            },
             res_parent_plot_label: {
               ...sources.res_parent_plot_label,
               allowPicking: true,
@@ -387,6 +400,31 @@
             },
           },
           layers: [
+            {
+              ...buffer,
+              id: "plot-fill-left",
+              type: "fill",
+              splitDirection: "left",
+              paint: {
+                "fill-color": "#26d8ce44",
+                "fill-outline-color": "#26d8ce",
+                "fill-outline-width": 2,
+              },
+            },
+            {
+              ...buffer,
+              id: "plot-fill-right",
+              type: "fill",
+              splitDirection: "right",
+              paint: { "fill-color": "#ff713833" },
+            },
+            {
+              ...buffer,
+              id: "plot-line-right",
+              type: "line",
+              splitDirection: "right",
+              paint: { "line-color": "#ff7138", "line-width": 3 },
+            },
             {
               ...circle,
               id: "res_parent_plot-circle-left",

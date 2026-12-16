@@ -204,6 +204,7 @@ class VectorTileBufferPolygonBucket extends VectorTileFillBucket {
   }
 
   applyStyle(styleRule, styleRevision, plan) {
+    plan = this.getBufferStylePlan(styleRule, plan);
     const result = super.applyStyle(styleRule, styleRevision, plan);
     if (result.fallbackReason) {
       return result;

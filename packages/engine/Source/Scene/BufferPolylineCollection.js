@@ -5,6 +5,7 @@ import BufferPrimitiveCollection from "./BufferPrimitiveCollection.js";
 import BufferPolyline from "./BufferPolyline.js";
 import renderPolylines from "./renderBufferPolylineCollection.js";
 import BufferPolylineMaterial from "./BufferPolylineMaterial.js";
+import SplitDirection from "./SplitDirection.js";
 
 /** @import { BoundingSphere, ComponentDatatype, Matrix4, TypedArray } from "@cesium/core"; */
 /** @import BlendOption from "./BlendOption.js"; */
@@ -75,6 +76,7 @@ class BufferPolylineCollection extends BufferPrimitiveCollection {
    * @param {BoundingSphere} [options.boundingVolume] Bounding volume, in world space, for the collection.
    * @param {boolean} [options.debugShowBoundingVolume=false]
    * @param {BlendOption} [options.blendOption=BlendOption.TRANSLUCENT] Determines how primitives in the collection are blended with the scene. Must be {@link BlendOption.OPAQUE} or {@link BlendOption.TRANSLUCENT}; {@link BlendOption.OPAQUE_AND_TRANSLUCENT} is not supported.
+   * @param {SplitDirection} [options.splitDirection=SplitDirection.NONE] Screen side for non-draped geometry.
    * @param {HeightReference} [options.heightReference=HeightReference.NONE]
    * @param {"pixels"|"meters"} [options.widthUnits="pixels"] Unit of polyline widths in this collection:
    *   <code>"pixels"</code> on the screen, or <code>"meters"</code> in world space. A clamped
@@ -84,6 +86,14 @@ class BufferPolylineCollection extends BufferPrimitiveCollection {
    */
   constructor(options = Frozen.EMPTY_OBJECT) {
     super(options);
+
+    /**
+     * Side of {@link Scene#splitPosition} on which to draw this collection.
+     * Draped geometry is unaffected.
+     * @type {SplitDirection}
+     * @default SplitDirection.NONE
+     */
+    this.splitDirection = options.splitDirection ?? SplitDirection.NONE;
 
     const widthUnits = options.widthUnits ?? "pixels";
 
@@ -137,6 +147,7 @@ class BufferPolylineCollection extends BufferPrimitiveCollection {
   _cloneEmpty(options = Frozen.EMPTY_OBJECT) {
     return new BufferPolylineCollection({
       widthUnits: this._widthUnits,
+      splitDirection: this.splitDirection,
       ...this._cloneEmptyBaseArgs(options),
     });
   }

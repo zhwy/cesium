@@ -1,10 +1,12 @@
 # Cesium 矢量瓦片加载框架
 
-## Billboard 分屏示例
+## Billboard 与非贴地 Buffer 线面分屏示例
 
-按下方说明构建 Worker，启动仓库开发服务器后打开 [分屏模式](./index.html?split)，也可在普通页面点“分屏示例”。需能访问 `res_parent_plot_label` 业务瓦片服务。示例定位到地块近景，沿用地块标注的过滤和贴地配置。退出时恢复进入前的相机、场景比例和所选示例后端。
+按下方说明构建 Worker，启动仓库开发服务器后打开 [分屏模式](./index.html?split)，也可在普通页面点“分屏示例”。需能访问 `res_parent_plot` 和 `res_parent_plot_label` 业务瓦片服务。示例定位到地块近景，沿用地块标注的过滤和贴地配置。退出时恢复进入前的相机、场景比例和所选示例后端。
 
 - 左侧青色圆点为 `res_parent_plot-circle-left`，右侧橙色圆点为 `res_parent_plot-circle-right`。拖动滑杆穿过同一个点，圆点会随分隔线变色。
+- 左侧 `plot-fill-left` 显示青色填充和轮廓，右侧 `plot-fill-right` 显示橙色填充，独立线图层 `plot-line-right` 绘制橙色地块边界。拖动时观察跨线地块、洞边界与圆点是否同步。分隔线处不会生成额外轮廓。滑到两端后应只剩对应一侧的样式。
+- 点击两侧地块内部查看填充图层，边界有叠放时用下述单像素逐层拾取检查轮廓或独立线。可在控制台执行 `_vectorTileManager.setLayerStyle("plot-fill-left", { splitDirection: "none" })` 验证恢复全屏，再改回 `"left"`。实际贴地集合不参与裁剪。
 - 分屏模式开启拾取。点击两侧圆点，通过 `layerId` 区分图层。同一地块在两侧共用 `plot_no` 作为要素身份。
 - 示例在分隔线附近使用单像素点击和悬浮拾取。直接调用多像素 `scene.pick` 或 `scene.drillPick` 时，范围内可包含两侧的有效像素。需要精确验证单点时，用 `scene.pick(position, 1, 1)` 或 `scene.drillPick(position, 8, 1, 1)`。
 - 配置详见 [分屏字段](./STYLE.md#按图层左右分屏)。

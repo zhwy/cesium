@@ -293,6 +293,14 @@ test("fill 与 outline 颜色/状态独立，外环与洞拾取同一要素，�
   assert.deepEqual(ids, [8, 8]);
   store.set({ sourceLayer: "road", id: 8 }, { hover: true });
   bucket.applyFeatureState({ sourceLayer: "road", id: 8 });
+  const handle = outline.collection.get(0, new BufferPolyline()).pickObject;
+  bucket.applyStyle({ ...rule, splitDirection: "left" }, 1);
+  assert.equal(
+    outline.collection.get(0, new BufferPolyline()).pickObject,
+    handle,
+  );
+  assert.equal(registry.resolve(handle).id, 8);
+  assert.deepEqual(directions(bucket), [-1, -1]);
   assert.equal(material(outline, 0).color.red, 1);
   assert.equal(material(outline, 0).color.green, 1);
   assert.equal(material(bucket.primitives[0], 0).color.red, 0);
@@ -336,4 +344,106 @@ test("轮廓颜色缺少依赖属性时回退，移除轮廓配置时隐藏轮�
   assert.equal(plain.primitives[1].show, false);
   bucket.destroy();
   plain.destroy();
+});
+
+function splitBucket(rule) {
+  const layer = createLayer();
+  prepare(layer, rule);
+  return createPrimitiveBucket(layer, rule, 4, {
+    featureTable: layer.features,
+  });
+}
+
+function directions(bucket) {
+  return bucket.primitives.map((p) => p.collection.splitDirection);
+}
+
+test("同源线、带洞面和轮廓按实际贴地模式应用方向", () => {
+  const terrain = { clampToGround: true };
+  const buckets = [
+    splitBucket(fillRule({ splitDirection: "left" })),
+    splitBucket(lineRule({ splitDirection: "right" })),
+    splitBucket(fillRule({ splitDirection: "left", terrain })),
+    splitBucket(lineRule({ splitDirection: "left", terrain })),
+    splitBucket(
+      fillRule({
+        splitDirection: "right",
+        terrain: { ...terrain, heightOffset: 5 },
+      }),
+    ),
+    splitBucket(
+      fillRule({ splitDirection: "left", paint: { "fill-color": "#ffffff" } }),
+    ),
+  ];
+  assert.deepEqual(buckets.map(directions), [
+    [-1, -1],
+    [1],
+    [0, 0],
+    [0],
+    [1, 1],
+    [-1],
+  ]);
+  buckets.forEach((bucket) => bucket.destroy());
+});
+
+test("纯方向切换复用集合、状态绑定及配置更新进度，不改写材质", (t) => {
+  for (const rule of [lineRule(), fillRule()]) {
+    const bucket = splitBucket(rule);
+    const primitives = [...bucket.primitives];
+    const progress = {};
+    bucket._pendingConfigColors = progress;
+    for (const primitive of primitives) {
+      fill(primitive);
+      t.mock.method(primitive, "setColor", () =>
+        assert.fail("unexpected material update"),
+      );
+    }
+    t.mock.method(bucket, "_rebuildFeatureStateBindings", () =>
+      assert.fail("unexpected reindex"),
+    );
+    let revision = 0;
+    for (const [splitDirection, value] of [
+      ["left", -1],
+      ["right", 1],
+      ["none", 0],
+    ]) {
+      const result = bucket.applyStyle({ ...rule, splitDirection }, ++revision);
+      assert.equal(result.instanceUpdates, 0);
+      assert.equal(bucket._pendingConfigColors, progress);
+      primitives.forEach((primitive, i) => {
+        assert.equal(bucket.primitives[i], primitive);
+        assert.equal(primitive.collection.splitDirection, value);
+      });
+    }
+    bucket.destroy();
+  }
+});
+
+test("线分帧写入期间混合颜色、显隐与方向补丁", (t) => {
+  const bucket = splitBucket(lineRule({ splitDirection: "left" }));
+  const primitive = bucket.primitives[0];
+  let time = 0;
+  t.mock.method(performance, "now", () => (time += 5));
+  t.mock.method(primitive.collection, "update", () => {});
+  primitive.update(frame(1));
+  assert.equal(primitive.collection.primitiveCount, 1);
+  assert.equal(primitive.ready, false);
+  const rule = lineRule({
+    splitDirection: "right",
+    visibility: false,
+    paint: { "line-color": "#00ff00ff", "line-width": 3 },
+  });
+  bucket.applyStyle(rule, 2, { changedPaths: ["visibility"] });
+  assert.equal(primitive.show, false);
+  bucket.applyStyle({ ...rule, visibility: true }, 3, {
+    changedPaths: ["visibility"],
+  });
+  primitive.update(frame(2));
+  primitive.update(frame(3));
+  assert.equal(primitive.ready, true);
+  assert.equal(primitive.collection.splitDirection, 1);
+  for (let i = 0; i < 3; ++i) {
+    assert.equal(material(primitive, i).color.green, 1);
+  }
+  bucket.destroy();
 });

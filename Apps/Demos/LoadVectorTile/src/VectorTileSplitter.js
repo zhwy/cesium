@@ -1,3 +1,4 @@
+import HeightReference from "../../../../packages/engine/Source/Scene/HeightReference.js";
 import SplitDirection from "../../../../packages/engine/Source/Scene/SplitDirection.js";
 
 const directions = new Map([
@@ -21,6 +22,17 @@ export default class VectorTileSplitter {
   static pickWidth(windowX, clientWidth, bufferWidth, splitPosition) {
     const x = (windowX * bufferWidth) / clientWidth;
     return Math.abs(x - splitPosition * bufferWidth) <= 2 ? 1 : undefined;
+  }
+
+  static applyBuffer(primitive, role, direction = "none") {
+    if (
+      (role === "buffer-fill" ||
+        role === "buffer-fill-outline" ||
+        role === "buffer-line") &&
+      primitive.collection?.heightReference === HeightReference.NONE
+    ) {
+      primitive.collection.splitDirection = directions.get(direction);
+    }
   }
 
   static applyBillboard(descriptor, direction = "none") {

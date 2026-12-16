@@ -25,6 +25,9 @@ import BufferPolygonMaterialFS from "../Shaders/BufferPolygonMaterialFS.js";
 import BufferPolygonMaterial from "./BufferPolygonMaterial.js";
 import BlendOption from "./BlendOption.js";
 import BufferPrimitiveCollection from "./BufferPrimitiveCollection.js";
+import Splitter from "./Splitter.js";
+
+const fragmentShader = Splitter.modifyFragmentShader(BufferPolygonMaterialFS);
 
 /** @import {TypedArray} from "@cesium/core"; */
 /** @import FrameState from "./FrameState.js"; */
@@ -364,7 +367,7 @@ function renderBufferPolygonCollection(collection, frameState, renderContext) {
         defines: useFloat64 ? ["USE_FLOAT64"] : [],
       }),
       fragmentShaderSource: new ShaderSource({
-        sources: [BufferPolygonMaterialFS],
+        sources: [fragmentShader],
       }),
       attributeLocations,
     });
@@ -373,7 +376,10 @@ function renderBufferPolygonCollection(collection, frameState, renderContext) {
   const drawCount = collection.triangleCount * 3;
 
   if (!defined(renderContext.command)) {
+    const uniformMap = {};
+    Splitter.addUniforms(collection, uniformMap);
     renderContext.command = new DrawCommand({
+      uniformMap,
       vertexArray: renderContext.vertexArray,
       renderState: renderContext.renderState,
       shaderProgram: renderContext.shaderProgram,
