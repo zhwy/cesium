@@ -678,7 +678,14 @@ class VectorTileLayer {
       if (this.isCurrentContentRevision(vectorTile)) {
         vectorTile.styleDocument = snapshotStyleDocument(normalizedStyle);
         const rebuild = vectorTile.bucketRebuilds?.[layerId];
-        if (rebuild) {
+        if (rebuild?.cancelled) {
+          this._markStyleLayerBucketDirty(
+            vectorTile,
+            layerId,
+            revision,
+            rebuild.plan,
+          );
+        } else if (rebuild) {
           rebuild.revision = revision;
         }
       }
@@ -738,12 +745,27 @@ class VectorTileLayer {
         continue;
       }
       if (vectorTile.decodeTask || vectorTile.buildTask) {
-        const addsDynamicColorDependency = plan.changedPaths?.some(
-          (path) =>
-            path.startsWith("paint.") &&
-            Array.isArray(styleRule.paint?.[path.slice("paint.".length)]),
-        );
-        if (addsDynamicColorDependency) {
+        const dependencies =
+          VectorTileStyleExpressionUtils.collectVectorStylePropertyDependencies(
+            ...(plan.changedPaths ?? [])
+              .filter(
+                (path) =>
+                  path.startsWith("paint.") || path.startsWith("layout."),
+              )
+              .map((path) => {
+                const [scope, field] = path.split(".");
+                return styleRule[scope]?.[field];
+              }),
+          );
+        const projection =
+          vectorTile.propertyProjections?.[styleRule.sourceLayer];
+        const addsStyleDependency =
+          !projection?.retainAll &&
+          (dependencies.all ||
+            dependencies.properties.some(
+              (name) => !projection?.properties?.includes(name),
+            ));
+        if (addsStyleDependency) {
           return {
             ...plan,
             type: VectorTileStyleUpdateType.REBUILD_BUCKET,
@@ -761,14 +783,20 @@ class VectorTileLayer {
           };
         }
       }
-      if (vectorTile.state !== ImageryState.READY) {
+      // 空响应没有可建桶的要素，不能据此把整层的字体等热更新升级为重建。
+      if (
+        vectorTile.state !== ImageryState.READY ||
+        vectorTile.terminalReason === "EMPTY"
+      ) {
         continue;
       }
       const bucket = vectorTile.buckets?.[styleRule.id];
       if (!bucket) {
         if (
           styleRule.visibility !== false &&
-          !vectorTile.builtStyleLayerIds?.has(styleRule.id)
+          (!vectorTile.builtStyleLayerIds?.has(styleRule.id) ||
+            (styleRule.type === "symbol" &&
+              plan.changedPaths?.includes("layout.text-field")))
         ) {
           return {
             ...plan,
@@ -799,11 +827,30 @@ class VectorTileLayer {
     if (!styleState || !bucket) {
       return undefined;
     }
+    if (bucket.type === "symbol" && vectorTile.bucketRebuilds?.[layerId]) {
+      if (bucket.styleRule.visibility !== styleState.rule.visibility) {
+        return bucket.applyStyle(
+          { ...bucket.styleRule, visibility: styleState.rule.visibility },
+          styleState.revision,
+          { changedPaths: ["visibility"] },
+        );
+      }
+      return undefined;
+    }
     const result = bucket.applyStyle(
       styleState.rule,
       styleState.revision,
       plan,
     );
+    if (bucket.type === "symbol" && result.fallbackReason) {
+      this._markStyleLayerBucketDirty(
+        vectorTile,
+        layerId,
+        styleState.revision,
+        plan,
+      );
+      this._scene?.requestRender?.();
+    }
     if (
       result.fallbackReason === VectorTileBucketFallbackReason.RENDER_STATE &&
       styleState.configDependencies?.size &&
@@ -908,10 +955,18 @@ class VectorTileLayer {
           styleState &&
           rebuild.replacementBucket.appliedStyleRevision < styleState.revision
         ) {
-          rebuild.replacementBucket.applyStyle(
+          const result = rebuild.replacementBucket.applyStyle(
             styleState.rule,
             styleState.revision,
           );
+          if (result.fallbackReason) {
+            rebuild.releasePoints?.();
+            rebuild.replacementBucket.destroy();
+            rebuild.replacementBucket = undefined;
+            rebuild.dirty = true;
+            this._scene?.requestRender?.();
+            continue;
+          }
         }
         rebuild.replacementBucket.applyPendingFeatureStateUpdates?.();
         this._warmReplacementBucket(rebuild.replacementBucket, frameState);
@@ -1238,15 +1293,20 @@ class VectorTileLayer {
     configBudget,
   ) {
     if (!this._isCurrentBucketRebuild(vectorTile, layerId, rebuild)) {
+      rebuild.releasePoints?.();
       rebuild.replacementBucket?.destroy?.();
       return false;
     }
     const bucket = rebuild.replacementBucket;
     const state = this.getStyleLayerState(layerId);
+    if (bucket?.type === "symbol" && vectorTile.referenceCount === 0) {
+      return false;
+    }
     // 异步构建可能直接提交，预热也可能刚使待写色的实例就绪。
     if (bucket && bucket.appliedStyleRevision < state.revision) {
       const result = bucket.applyStyle(state.rule, state.revision);
       if (result.fallbackReason) {
+        rebuild.releasePoints?.();
         bucket.destroy();
         rebuild.replacementBucket = undefined;
         rebuild.dirty = true;
@@ -1271,6 +1331,7 @@ class VectorTileLayer {
       }
       const result = bucket.applyConfigColors(state, configBudget);
       if (result === VectorTileBucketFallbackReason.RENDER_STATE) {
+        rebuild.releasePoints?.();
         bucket.destroy();
         rebuild.replacementBucket = undefined;
         rebuild.dirty = true;
@@ -1280,6 +1341,56 @@ class VectorTileLayer {
         return false;
       }
     }
+    const collections = this._sharedPointCollections;
+    // 引用计数包含祖先和候选瓦片。只接管已提交的条目，其他点由
+    // 四叉树在通过 LOD 和样式缩放范围检查后首次添加。
+    const pointKey =
+      bucket?.type === "symbol"
+        ? SharedPointCollections.createSharedPointEntryKey(vectorTile, layerId)
+        : undefined;
+    if (
+      pointKey &&
+      bucket.pointCount > 0 &&
+      this._scene &&
+      bucket.styleRule.visibility !== false &&
+      collections.hasTileEntries(pointKey)
+    ) {
+      if (!rebuild.preparedKey) {
+        rebuild.preparedKey = collections.prepareTileEntries(
+          bucket.pointDescriptors,
+        );
+        rebuild.releasePoints = () => {
+          collections.removeTileEntries(rebuild.preparedKey);
+          rebuild.preparedKey = undefined;
+        };
+      } else if (
+        rebuild.preparedStyleRevision !== bucket.appliedStyleRevision ||
+        rebuild.preparedConfigRevision !== bucket.appliedConfigRevision
+      ) {
+        const properties = [
+          ...new Set([...bucket.getPointUpdateProperties(), "splitDirection"]),
+        ].filter((property) => property !== "show");
+        collections.updateTileEntries(
+          rebuild.preparedKey,
+          bucket.pointDescriptors,
+          properties,
+        );
+      }
+      rebuild.preparedStyleRevision = bucket.appliedStyleRevision;
+      rebuild.preparedConfigRevision = bucket.appliedConfigRevision;
+      const status = collections.getPreparedTileStatus(rebuild.preparedKey);
+      if (status === "failed") {
+        rebuild.cancel();
+        this._diagnostics?.increment("styleBucketRebuildFailures");
+        return false;
+      }
+      if (status === "pending") {
+        this._scene.requestRender?.();
+        return false;
+      }
+    } else {
+      rebuild.releasePoints?.();
+    }
     this._removeStyleLayerBucket(vectorTile, layerId);
     if (bucket?.length > 0) {
       VectorTilePrimitiveBucket.storeVectorTileBucket(
@@ -1287,6 +1398,16 @@ class VectorTileLayer {
         bucket,
         bucket.styleRule,
       );
+      if (rebuild.preparedKey) {
+        const pointBucket = vectorTile.pointBuckets[layerId];
+        collections.commitPreparedTileEntries(
+          rebuild.preparedKey,
+          pointKey,
+          pointBucket.descriptors,
+          pointBucket.pickContext,
+        );
+        pointBucket.preparedEntries = true;
+      }
     } else {
       bucket?.destroy?.();
     }
@@ -1795,6 +1916,7 @@ function createBucketRebuildState(layerId, revision, plan) {
     cancelled: false,
     cancel() {
       this.cancelled = true;
+      this.releasePoints?.();
       this.task?.cancel?.();
       this.replacementBucket?.destroy?.();
       this.replacementBucket = undefined;

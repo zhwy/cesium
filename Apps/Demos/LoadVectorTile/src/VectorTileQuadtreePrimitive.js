@@ -161,13 +161,17 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
           layer.applyStyleLayerToTile?.(tile, bucketId);
         }
         const pointBucket = pointBuckets[bucketId];
-        if (!isStyleRuleVisibleAtZoom(pointBucket.styleRule, frameStyleZoom)) {
-          continue;
-        }
         const pointKey = SharedPointCollections.createSharedPointEntryKey(
           tile,
           bucketId,
         );
+        if (!isStyleRuleVisibleAtZoom(pointBucket.styleRule, frameStyleZoom)) {
+          if (pointBucket.preparedEntries) {
+            sharedPointCollections.removeTileEntries(pointKey);
+            delete pointBucket.preparedEntries;
+          }
+          continue;
+        }
         nextPointEntries.set(pointKey, {
           pointBucket,
           styleRevision: pointBucket.styleRevision ?? 0,
@@ -179,7 +183,15 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
     for (const [pointKey, pointEntry] of nextPointEntries) {
       const { pointBucket, styleRevision, configRevision } = pointEntry;
       const committedEntry = state.committedPointEntries.get(pointKey);
-      if (!committedEntry || !sharedPointCollections.hasTileEntries(pointKey)) {
+      if (
+        pointBucket.preparedEntries &&
+        sharedPointCollections.hasTileEntries(pointKey)
+      ) {
+        delete pointBucket.preparedEntries;
+      } else if (
+        !committedEntry ||
+        !sharedPointCollections.hasTileEntries(pointKey)
+      ) {
         sharedPointCollections.addTileEntries(
           pointKey,
           pointBucket.descriptors,

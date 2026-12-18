@@ -534,12 +534,14 @@ class VectorTileLayerManager {
     if (Object.keys(sources).length === 0) {
       return undefined;
     }
-    return VectorTileStyleUtils.normalizeStyleDocument({
+    const document = VectorTileStyleUtils.normalizeStyleDocument({
       version: 1,
       sources,
       layers,
       metadata: {},
     });
+    document.layers = document.layers.map(exportStyleLayer);
+    return document;
   }
 
   /**
@@ -552,7 +554,9 @@ class VectorTileLayerManager {
     const runtimeLayer = this._findLayerByStyleRuleId(layerId);
     if (runtimeLayer) {
       const currentStyle = runtimeLayer.getStyle();
-      return currentStyle.layers.find((layer) => layer.id === layerId);
+      return exportStyleLayer(
+        currentStyle.layers.find((layer) => layer.id === layerId),
+      );
     }
 
     return undefined;
@@ -686,9 +690,20 @@ class VectorTileLayerManager {
     const layerIndex = currentStyle.layers.findIndex(
       (layer) => layer.id === layerId,
     );
-    const updatedLayer = merged
-      ? mergeStyleValue(currentStyle.layers[layerIndex], newStyle)
-      : newStyle;
+    const currentLayer = currentStyle.layers[layerIndex];
+    let updatedLayer = newStyle;
+    if (merged) {
+      const symbolPatch =
+        (newStyle?.type ?? currentLayer.type) === "symbol" &&
+        CommonUtils.isPlainObject(newStyle);
+      const patch = symbolPatch
+        ? VectorTileStyleUtils.normalizeSymbolFields(newStyle)
+        : newStyle;
+      updatedLayer = mergeStyleValue(currentLayer, patch);
+      if (symbolPatch && Object.hasOwn(patch.layout, "icon-rotation")) {
+        delete updatedLayer.layout["icon-rotate"];
+      }
+    }
     const updatedLayers = currentStyle.layers.slice();
     updatedLayers[layerIndex] = updatedLayer;
     const updatedStyle = VectorTileStyleUtils.normalizeStyleDocument({
@@ -846,6 +861,18 @@ class VectorTileLayerManager {
     }
     return this._getRuntimeLayerForProvider(provider);
   }
+}
+
+function exportStyleLayer(layer) {
+  if (layer?.type !== "symbol") {
+    return layer;
+  }
+  const { visibility, ...result } = layer;
+  result.layout = {
+    ...layer.layout,
+    visibility: visibility === false ? "none" : "visible",
+  };
+  return result;
 }
 
 function mergeStyleValue(currentValue, newValue) {

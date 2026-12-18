@@ -147,7 +147,7 @@ Buffer 面同时支持非贴地和贴地；`clampToGround: true` 加非零 `heig
 | `visibility`  | 否   | 顶层布尔显隐。`false` 时图层不会参与初始解码和建桶；运行时改变可走原地显隐或目标 bucket 构建。 |
 | `metadata`    | 否   | 自定义透传数据。                                                                               |
 
-`layout.visibility` 可作为兼容输入，接受 `true`、`false`、`"visible"` 和 `"none"`；规范化后同步到顶层布尔 `visibility`。如果顶层 `visibility` 和 `layout.visibility` 同时设置，以顶层为准。
+`symbol` 的 `getStyle()` 和 `getLayerStyle()` 只导出 `layout.visibility`（`"visible"` 或 `"none"`），读取时请显式比较字符串。顶层 `visibility` 和 `layout.visibility` 均可输入，接受 `true`、`false`、`"visible"` 和 `"none"`；规范化后同步到顶层布尔 `visibility`。如果顶层 `visibility` 和 `layout.visibility` 同时设置，以顶层为准。
 
 ## 4. 拾取属性与 feature 解析
 
@@ -210,13 +210,17 @@ viewer.scene.requestRender();
 | `line-color`、`fill-color`、`fill-outline-color`                                     | instances 通过 per-instance color attribute 更新；packed line 通过 material uniform 更新。 |
 | `circle-color`、`circle-outline-color`                                               | 更新已提交 Billboard image；未提交描述在下次提交前同步。                                   |
 | `text-color`、`text-halo-color`、`text-background-color`                             | 更新 Label 现有属性。                                                                      |
-| 顶层 `visibility`                                                                    | 已构建 Primitive/点对象直接切换 `show`；隐藏不销毁 bucket。                                |
+| symbol 距离、偏移、尺寸、字体、描边和背景等兼容属性                                    | 更新现有 Billboard 或 Label。                                                             |
+| symbol 图像资源或子区域变化、点对象增删、表达式新增未驻留的依赖                      | 只重建目标 bucket。替换图标纹理就绪后才切换到新对象。                                      |
+| 顶层 `visibility` 或 symbol 的 `layout.visibility` | 已构建 Primitive/点对象直接切换 `show`；隐藏不销毁 bucket。                                |
 | 显示从未构建或已驱逐的 layer                                                         | 只重建目标 style layer bucket。                                                            |
 | 新颜色表达式引用未驻留属性                                                           | 只重建目标 style layer bucket，并通过 PBF cache/request 重新投影所需属性。                 |
 | fill alpha 与当前 Appearance render state 不兼容                                     | 只重建目标 style layer bucket。                                                            |
-| `filter`、`sourceLayer`、`type`、线宽、高度、layout、图标资源、scene、render backend | source 级 rebuild，推进 `contentRevision`。                                                |
+| `filter`、`sourceLayer`、`type`、线宽、高度、`layout.symbol-placement`、scene、render backend | source 级 rebuild，推进 `contentRevision`。                                                |
 
-目标 bucket replacement 会保留旧 bucket 继续绘制，直到新 bucket 可用后再替换；替换时会注销旧 Primitive/Billboard/Label 的拾取上下文。离屏瓦片只标记 dirty，重新进入提交候选时才调度 replacement。
+`setLayerStyle()` 可以同时提交 `layout` 和 `paint`。兼容字段通过 setter 原地更新。`layout.text-field` 依赖已驻留且有文字的要素集合相同时复用 Label。图标资源变化、图元成员变化或缺少表达式依赖时，只替换目标 bucket。放置方式变化仍使用 source 级重建。
+
+替换时保留旧 bucket，直到新 bucket 可绘制。图标替换会额外等待纹理就绪，同时切换绘制和拾取。离屏瓦片重新进入提交候选时才调度替换。
 
 ## 6. fill 图层
 
@@ -273,6 +277,8 @@ viewer.scene.requestRender();
 
 ### 8.1 placement
 
+`layout` 管理内容、尺寸、位置和显隐，`paint` 管理颜色、绘制效果和相机距离。图标与文字布局字段仍接受旧 `paint` 输入。加载、替换或合并补丁时，同一输入中的同名字段以 `paint` 为准，跨次提交采用最新值。导出时布局字段只写入 `layout`。
+
 | 字段               | 类型   | 默认值  | 说明                                                                         |
 | ------------------ | ------ | ------- | ---------------------------------------------------------------------------- |
 | `symbol-placement` | 字符串 | `point` | 控制 symbol 从哪类源几何派生位置。第一阶段支持 `point` 和 `polygon-center`。 |
@@ -282,7 +288,7 @@ viewer.scene.requestRender();
 - `point`：读取点要素，保持当前 point symbol 行为。
 - `polygon-center`：读取面要素，基于每个已解码 polygon 片段计算中心点，然后在该中心点绘制图标和文字。
 
-### 8.2 icon layout
+### 8.2 图标 layout
 
 | 字段          | 类型              | 默认值   | 说明                                            |
 | ------------- | ----------------- | -------- | ----------------------------------------------- |
@@ -292,8 +298,14 @@ viewer.scene.requestRender();
 | `icon-height` | 数字或表达式      | 无       | billboard 高度，单位像素。                      |
 | `icon-anchor` | 字符串或表达式    | `center` | 图标锚点。                                      |
 | `icon-offset` | `[x, y]` 或表达式 | 无       | 图标像素偏移，单位像素。                        |
+| `icon-rotate` | 数字或表达式 | `0` | 顺时针角度。兼容字段 `icon-rotation` 沿用 Cesium 弧度。 |
+| `icon-aligned-axis` | 三元组或表达式 | `[0, 0, 0]` | 世界坐标对齐轴。 |
+| `icon-size-in-meters` | 布尔或表达式 | `false` | 开启后宽高以米为单位。 |
+| `icon-image-sub-region` | 四元组或表达式 | 整图 | 左下角起算的像素矩形 `[x, y, width, height]`，坐标非负、宽高为正。 |
 
-### 8.3 text layout
+同时设置两个旋转字段时优先使用 `icon-rotate`。后续补丁提供其中任一字段会替换原有旋转配置，传入 `null` 恢复零旋转。
+
+### 8.3 文字 layout
 
 | 字段               | 类型                   | 默认值       | 说明                                                          |
 | ------------------ | ---------------------- | ------------ | ------------------------------------------------------------- |
@@ -303,8 +315,10 @@ viewer.scene.requestRender();
 | `text-font-family` | 字体族字符串或表达式   | `sans-serif` | 当未提供 `text-font` 时，和 `text-size` 组合成 `Label.font`。 |
 | `text-anchor`      | 字符串或表达式         | `center`     | 文字锚点。                                                    |
 | `text-offset`      | `[x, y]` 或表达式      | 无           | 文字像素偏移，单位像素。                                      |
+| `text-scale` | 数字或表达式 | `1` | 整体缩放倍率，非负。 |
+| `text-background-padding` | 数字、`[x, y]` 或表达式 | 无 | 文字背景内边距，单位像素。 |
 
-### 8.4 text paint
+### 8.4 文字颜色与背景 paint
 
 | 字段                      | 类型                    | 默认值      | 说明                                              |
 | ------------------------- | ----------------------- | ----------- | ------------------------------------------------- |
@@ -312,7 +326,6 @@ viewer.scene.requestRender();
 | `text-halo-color`         | 颜色或表达式            | `#000000ff` | 文字描边色。                                      |
 | `text-halo-width`         | 数字或表达式            | `0`         | 文字描边宽度。                                    |
 | `text-background-color`   | 颜色或表达式            | 无          | 文字背景色。配置后会启用 `Label.showBackground`。 |
-| `text-background-padding` | 数字、`[x, y]` 或表达式 | 无          | 文字背景内边距，单位像素。                        |
 
 ### 8.5 锚点取值
 
@@ -342,6 +355,21 @@ viewer.scene.requestRender();
 - 未配置 `icon-width` / `icon-height` 时，Cesium 会使用源图像尺寸。
 - `text-font` 优先级高于 `text-font-family`。
 - `symbol-placement: "polygon-center"` 时，`icon-*` 和 `text-*` 字段仍按普通 symbol 规则求值，只是位置来自 polygon center。
+
+### 8.7 距离与其他表现配置
+
+| `paint` 字段 | 取值 |
+| --- | --- |
+| `icon-distance-display-condition`、`text-distance-display-condition` | `[near, far]`，单位为米，包含两端。 |
+| `icon-scale-by-distance`、`text-scale-by-distance` | `[near, nearValue, far, farValue]`，端点倍率非负。 |
+| `icon-translucency-by-distance`、`text-translucency-by-distance` | 使用同样的四元组，端点值在 `[0, 1]`。 |
+| `icon-pixel-offset-scale-by-distance`、`text-pixel-offset-scale-by-distance` | 使用同样的四元组，端点倍率非负。 |
+| `icon-eye-offset`、`text-eye-offset` | 相机坐标偏移 `[x, y, z]`。 |
+| `icon-color`、`icon-opacity` | 图标乘色和 `[0, 1]` 范围内的 alpha 倍率。 |
+| `text-opacity` | 应用于填充、描边和背景的 alpha 倍率，范围 `[0, 1]`。 |
+| `text-style`、`text-show-background` | 绘制模式可选 `fill`、`outline`、`fill-and-outline`。背景开关为布尔值。 |
+
+距离区间满足 `0 <= near < far`。省略或传入 `null` 恢复默认表现。字段支持现有样式表达式，表达式中的元组常量用 `["literal", [...]]`。例如在同一图层的 `paint` 设置 `"icon-distance-display-condition": [0, 80000]` 和 `"text-distance-display-condition": [0, 15000]`，让图标在更远距离仍可见。
 
 ## 9. circle 图层
 
@@ -678,13 +706,13 @@ manager.setStyle({
         "text-font-family": '"Noto Sans SC", sans-serif',
         "text-anchor": "top",
         "text-offset": [0, -18],
+        "text-background-padding": [6, 4],
       },
       paint: {
         "text-color": "#ffffffff",
         "text-halo-color": "#000000cc",
         "text-halo-width": 2,
         "text-background-color": "#102030cc",
-        "text-background-padding": [6, 4],
       },
       terrain: {
         clampToGround: true,

@@ -97,6 +97,9 @@ class VectorTile {
     --this.referenceCount;
 
     if (this.referenceCount === 0) {
+      for (const rebuild of Object.values(this.bucketRebuilds ?? {})) {
+        rebuild.releasePoints?.();
+      }
       this.cache.tileReleased(this);
       return 0;
     }

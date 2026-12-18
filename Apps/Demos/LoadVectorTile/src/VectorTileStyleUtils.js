@@ -4,6 +4,11 @@ import CommonUtils from "./CommonUtils.js";
 import VectorTileFeatureStateUtils from "./VectorTileFeatureStateUtils.js";
 import VectorTileGeometryPlacementUtils from "./VectorTileGeometryPlacementUtils.js";
 import VectorTileStyleUpdateType from "./VectorTileStyleUpdateType.js";
+import {
+  isValidSymbolValue,
+  symbolLayoutFields,
+  symbolFields,
+} from "./VectorTileSymbolPaint.js";
 
 const VALID_LAYER_TYPES = new Set(["fill", "line", "symbol", "circle"]);
 const DEFAULT_STYLE_ZOOM_TILE_WIDTH = 512;
@@ -12,6 +17,26 @@ const WEB_MERCATOR_CIRCUMFERENCE =
   2.0 * Math.PI * WEB_MERCATOR_EQUATORIAL_RADIUS;
 
 class VectorTileStyleUtils {
+  static normalizeSymbolFields(layer) {
+    const layout = { ...layer.layout };
+    const paint = { ...layer.paint };
+    for (const field of symbolLayoutFields) {
+      if (Object.hasOwn(paint, field)) {
+        layout[field] = paint[field];
+        delete paint[field];
+      }
+    }
+    if (Object.hasOwn(layout, "icon-rotate")) {
+      delete layout["icon-rotation"];
+    }
+    const result = { ...layer, layout, paint };
+    if (Object.hasOwn(layout, "visibility")) {
+      result.visibility = normalizeLayerVisibility(layer, layer.id);
+      delete layout.visibility;
+    }
+    return result;
+  }
+
   static colorProperties = Object.freeze({
     line: new Set(["line-color"]),
     fill: new Set(["fill-color", "fill-outline-color"]),
@@ -97,7 +122,8 @@ class VectorTileStyleUtils {
           path === "splitDirection" ||
           path === "visibility" ||
           (path.startsWith("paint.") &&
-            colorProperties?.has(path.slice("paint.".length))),
+            colorProperties?.has(path.slice("paint.".length))) ||
+          (nextLayer.type === "symbol" && symbolFields.has(path)),
       );
     if (!supportsInPlace) {
       return {
@@ -107,11 +133,18 @@ class VectorTileStyleUtils {
       };
     }
 
-    if (options.bucketRebuildReason) {
+    const changesIconResource =
+      nextLayer.type === "symbol" &&
+      changedPaths.some(
+        (path) =>
+          symbolFields.get(path)?.updateType ===
+          VectorTileStyleUpdateType.REBUILD_BUCKET,
+      );
+    if (options.bucketRebuildReason || changesIconResource) {
       return {
         type: VectorTileStyleUpdateType.REBUILD_BUCKET,
         changedPaths,
-        reason: options.bucketRebuildReason,
+        reason: options.bucketRebuildReason ?? "ICON_RESOURCE",
       };
     }
 
@@ -274,7 +307,11 @@ function normalizeLayers(layers, sources) {
     for (const field of ["minzoom", "maxzoom", "terrain", "metadata"]) {
       validateNoConfig(layer[field], `layer "${id}" ${field}`);
     }
-    const layout = CommonUtils.cloneValue(layer.layout ?? {});
+    const fields =
+      type === "symbol"
+        ? VectorTileStyleUtils.normalizeSymbolFields(layer)
+        : layer;
+    const layout = CommonUtils.cloneValue(fields.layout ?? {});
     validateStyleObjectExpressions(layout, id, "layout", type);
     if (type === "symbol") {
       layout["symbol-placement"] =
@@ -282,7 +319,7 @@ function normalizeLayers(layers, sources) {
           layout["symbol-placement"],
         );
     }
-    const paint = CommonUtils.cloneValue(layer.paint ?? {});
+    const paint = CommonUtils.cloneValue(fields.paint ?? {});
     validateStyleObjectExpressions(paint, id, "paint", type);
 
     if (
@@ -326,6 +363,13 @@ function validateStyleObjectExpressions(styleObject, layerId, scope, type) {
           VectorTileStyleUtils.colorProperties[type]?.has(field),
       );
     } else {
+      if (
+        type === "symbol" &&
+        symbolFields.has(`${scope}.${field}`) &&
+        !isValidSymbolValue(field, value)
+      ) {
+        throw new Error(`${path} has an invalid value.`);
+      }
       validateNoConfig(value, path);
     }
     if (

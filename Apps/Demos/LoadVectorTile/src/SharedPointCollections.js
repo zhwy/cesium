@@ -64,6 +64,50 @@ class SharedPointCollections {
     return this._tileEntries.has(tileKey);
   }
 
+  prepareTileEntries(descriptors) {
+    const key = Symbol();
+    const hidden = {};
+    for (const kind of ["billboards", "labels"]) {
+      hidden[kind] = descriptors[kind].map((descriptor) => ({
+        ...descriptor,
+        show: false,
+      }));
+    }
+    this.addTileEntries(key, hidden);
+    return key;
+  }
+
+  getPreparedTileStatus(key) {
+    const entries = this._tileEntries.get(key);
+    const handles = [...entries.billboards, ...entries.labels];
+    if (handles.some((handle) => handle.loadError)) {
+      return "failed";
+    }
+    return handles.every((handle) => handle.ready !== false)
+      ? "ready"
+      : "pending";
+  }
+
+  commitPreparedTileEntries(key, tileKey, descriptors, pickContext) {
+    const entries = this._tileEntries.get(key);
+    this._tileEntries.delete(key);
+    this._tileEntries.set(tileKey, entries);
+    for (const kind of ["billboards", "labels"]) {
+      for (let i = 0; i < entries[kind].length; ++i) {
+        const handle = entries[kind][i];
+        const descriptor = normalizePointDescriptor(descriptors[kind][i]);
+        handle.show = descriptor.options.show ?? true;
+        if (pickContext) {
+          this._pickRegistry?.registerPoint(
+            handle,
+            pickContext,
+            descriptor.featureIndex,
+          );
+        }
+      }
+    }
+  }
+
   addTileEntries(tileKey, descriptors = {}, pickContext) {
     if (!tileKey) {
       return false;

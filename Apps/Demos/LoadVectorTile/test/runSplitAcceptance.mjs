@@ -3,11 +3,15 @@ import console from "node:console";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import process from "node:process";
 import { URL } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 
-const testPath = "/Apps/Demos/LoadVectorTile/test/splitAcceptance.js";
+const symbolMode = process.argv.includes("--symbol");
+const testPath = symbolMode
+  ? "/Apps/Demos/LoadVectorTile/test/symbolPaintAcceptance.js"
+  : "/Apps/Demos/LoadVectorTile/test/splitAcceptance.js";
 const options = { bundle: true, format: "esm", write: false };
 const [client, worker] = await Promise.all([
   build({
@@ -77,6 +81,21 @@ function fixture(kind, positions) {
 
 const tile = JSON.stringify({
   layers: {
+    poi: {
+      ...fixture(
+        "polygon",
+        [
+          -0.003, -0.003, 0.003, -0.003, 0.003, 0.003, -0.003, 0.003, -0.003,
+          -0.003,
+        ],
+      ),
+      featureCount: 2,
+      features: [
+        { id: 7, sourceFeatureIndex: 0, properties: { name: "Area" } },
+        { id: 8, sourceFeatureIndex: 1, properties: { name: "Point" } },
+      ],
+      points: { positions: [0, 0], featureIndices: [1] },
+    },
     area: fixture(
       "polygon",
       [-0.04, -0.006, 0.04, -0.006, 0.04, 0.006, -0.04, 0.006, -0.04, -0.006],
@@ -87,6 +106,7 @@ const tile = JSON.stringify({
   },
 });
 const tileRequests = [];
+let releaseIcon;
 const transferTest = await readFile(
   "packages/engine/Source/Workers/transferTypedArrayTest.js",
 );
@@ -125,6 +145,17 @@ const server = createServer((request, response) => {
     tileRequests.push(path);
     response.setHeader("Content-Type", "application/octet-stream");
     response.end(tile);
+  } else if (path === "/symbol-icon.svg") {
+    releaseIcon = () => {
+      response.setHeader("Content-Type", "image/svg+xml");
+      response.end(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#00ff00"/></svg>',
+      );
+      releaseIcon = undefined;
+    };
+  } else if (path === "/release-symbol-image") {
+    releaseIcon?.();
+    response.end();
   } else {
     response.writeHead(404).end();
   }
@@ -145,14 +176,17 @@ try {
     }
   });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  const result = await page.evaluate(async () => {
+  const result = await page.evaluate(async (testPath) => {
     globalThis.CESIUM_BASE_URL = "/";
-    const { run } =
-      await import("/Apps/Demos/LoadVectorTile/test/splitAcceptance.js");
+    const { run } = await import(testPath);
     return run();
-  });
+  }, testPath);
   assert.deepEqual(errors, []);
-  assert.equal(tileRequests.length, 3, tileRequests.join(", "));
+  assert.equal(
+    tileRequests.length,
+    symbolMode ? 1 : 3,
+    tileRequests.join(", "),
+  );
   console.log(
     JSON.stringify(
       { chromium: browser.version(), ...result, tileRequests },

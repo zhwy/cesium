@@ -1,3 +1,11 @@
+import VectorTileStyleUpdateType from "./VectorTileStyleUpdateType.js";
+import BoundingRectangle from "../../../../packages/core/Source/BoundingRectangle.js";
+import Color from "../../../../packages/core/Source/Color.js";
+import DistanceDisplayCondition from "../../../../packages/core/Source/DistanceDisplayCondition.js";
+import NearFarScalar from "../../../../packages/core/Source/NearFarScalar.js";
+import VectorTileStyleUtils from "./VectorTileStyleUtils.js";
+import VectorTileBucketFallbackReason from "./VectorTileBucketFallbackReason.js";
+import { isValidSymbolValue, symbolFields } from "./VectorTileSymbolPaint.js";
 import Cartesian2 from "../../../../packages/core/Source/Cartesian2.js";
 import Cartesian3 from "../../../../packages/core/Source/Cartesian3.js";
 import defined from "../../../../packages/core/Source/defined.js";
@@ -69,7 +77,8 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
   }
 
   constructor(styleRule, options = {}) {
-    super(styleRule, options);
+    super(VectorTileStyleUtils.normalizeSymbolFields(styleRule), options);
+    this._labelCandidates = new Map();
     this._scene = options.scene;
     this._iconResolver = options.iconResolver ?? createVectorTileIconResolver();
     this._allowPicking = options.allowPicking ?? false;
@@ -131,6 +140,10 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
         featureIndex,
         this._styleConfig,
       );
+      this._labelCandidates.set(featureIndex, {
+        metadata: pointMetadata,
+        hasText: !!labelOptions,
+      });
       if (labelOptions) {
         this.addLabelDescriptor(labelOptions, featureIndex);
         labelCount++;
@@ -144,33 +157,65 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
 
   getPointStyleValues(styleRule, plan) {
     const values = [];
-    for (const propertyName of [
-      "text-color",
-      "text-halo-color",
-      "text-background-color",
-    ]) {
-      if (doesPlanChangeProperty(plan, `paint.${propertyName}`)) {
-        values.push(styleRule.paint?.[propertyName]);
+    for (const [path, { scope, field }] of symbolFields) {
+      if (doesPlanChangeProperty(plan, path)) {
+        values.push(styleRule[scope]?.[field]);
       }
     }
     return values;
   }
 
-  getPointUpdateProperties(plan) {
-    const properties = [];
-    if (doesPlanChangeProperty(plan, "paint.text-color")) {
-      properties.push("fillColor");
+  getStyleUpdateFallback(styleRule, plan) {
+    const fallback = super.getStyleUpdateFallback(styleRule, plan);
+    if (fallback) {
+      return fallback;
     }
-    if (doesPlanChangeProperty(plan, "paint.text-halo-color")) {
-      properties.push("outlineColor");
+    for (const field of ["icon-image", "icon-image-sub-region", "text-field"]) {
+      if (!doesPlanChangeProperty(plan, `layout.${field}`)) {
+        continue;
+      }
+      if (
+        VectorTileStyleUtils.areStyleValuesEqual(
+          this.styleRule.layout?.[field],
+          styleRule.layout?.[field],
+        )
+      ) {
+        continue;
+      }
+      if (field !== "text-field") {
+        return VectorTileBucketFallbackReason.MISSING_BUCKET;
+      }
+      for (const { metadata, hasText } of this._labelCandidates.values()) {
+        const value = evaluateSymbolStyleValue(
+          styleRule.layout?.[field],
+          metadata,
+          this.buildZoom,
+        );
+        if ((defined(value) && value !== "") !== hasText) {
+          return VectorTileBucketFallbackReason.MISSING_BUCKET;
+        }
+      }
     }
-    if (doesPlanChangeProperty(plan, "paint.text-background-color")) {
-      properties.push("showBackground", "backgroundColor");
+  }
+
+  getPointUpdateProperties(plan, prefix) {
+    const properties = new Set();
+    for (const [
+      path,
+      { field, properties: keys, updateType },
+    ] of symbolFields) {
+      if (
+        (!prefix || field.startsWith(prefix)) &&
+        updateType === VectorTileStyleUpdateType.IN_PLACE_APPEARANCE &&
+        doesPlanChangeProperty(plan, path)
+      ) {
+        keys.forEach((key) => properties.add(key));
+      }
     }
     if (doesPlanChangeProperty(plan, "visibility")) {
-      properties.push("show");
+      properties.add("show");
     }
-    return properties;
+    return [...properties];
   }
 
   updatePointDescriptors(
@@ -180,73 +225,54 @@ class VectorTileSymbolBucket extends VectorTilePrimitiveBucket {
     start = 0,
     end = this.pointDescriptors.labels.length,
   ) {
-    const updateFill = doesPlanChangeProperty(plan, "paint.text-color");
-    const updateOutline = doesPlanChangeProperty(plan, "paint.text-halo-color");
-    const updateBackground = doesPlanChangeProperty(
-      plan,
-      "paint.text-background-color",
-    );
-    const updateVisibility = doesPlanChangeProperty(plan, "visibility");
-    if (
-      !updateFill &&
-      !updateOutline &&
-      !updateBackground &&
-      !updateVisibility
-    ) {
-      return 0;
-    }
-
-    const visible = styleRule.visibility !== false;
-    if (updateVisibility) {
-      for (const descriptor of this.pointDescriptors.billboards) {
-        descriptor.show = visible;
+    let count = 0;
+    for (const [prefix, descriptors] of [
+      ["icon-", this.pointDescriptors.billboards],
+      ["text-", this.pointDescriptors.labels],
+    ]) {
+      const properties = this.getPointUpdateProperties(plan, prefix);
+      if (!properties.length) {
+        continue;
+      }
+      const first = prefix === "icon-" ? 0 : start;
+      const last = prefix === "icon-" ? descriptors.length : end;
+      for (let i = first; i < last; ++i) {
+        const descriptor = descriptors[i];
+        const featureIndex = descriptor._vectorTileFeatureIndex;
+        const feature = this._featureTable[featureIndex];
+        const options =
+          prefix === "icon-"
+            ? createBillboardOptions(
+                this._scene,
+                descriptor.position,
+                feature,
+                styleRule,
+                this.buildZoom,
+                this._iconResolver,
+                this._allowPicking,
+                featureIndex,
+              )
+            : createLabelOptions(
+                this._scene,
+                descriptor.position,
+                feature,
+                styleRule,
+                this.buildZoom,
+                this._allowPicking,
+                featureIndex,
+                this._styleConfig,
+              );
+        for (const key of properties) {
+          if (key === "show") {
+            descriptor.show = styleRule.visibility !== false;
+          } else if (options) {
+            descriptor[key] = options[key];
+          }
+        }
+        count++;
       }
     }
-    for (let i = start; i < end; ++i) {
-      const descriptor = this.pointDescriptors.labels[i];
-      const feature = this._featureTable[descriptor._vectorTileFeatureIndex];
-      if (updateFill) {
-        descriptor.fillColor = VectorTileBucketUtils.evaluateColorStyleValue(
-          styleRule.paint?.["text-color"],
-          feature,
-          this.buildZoom,
-          "#ffffffff",
-          { config: this._styleConfig },
-        );
-      }
-      if (updateOutline) {
-        descriptor.outlineColor = VectorTileBucketUtils.evaluateColorStyleValue(
-          styleRule.paint?.["text-halo-color"],
-          feature,
-          this.buildZoom,
-          "#000000ff",
-          { config: this._styleConfig },
-        );
-      }
-      if (updateBackground) {
-        const backgroundColorValue = evaluateSymbolStyleValue(
-          styleRule.paint?.["text-background-color"],
-          feature,
-          this.buildZoom,
-          undefined,
-          this._styleConfig,
-        );
-        descriptor.showBackground =
-          defined(backgroundColorValue) && backgroundColorValue !== "";
-        descriptor.backgroundColor = VectorTileBucketUtils.parseCesiumColor(
-          backgroundColorValue,
-          "#00000000",
-        );
-      }
-      if (updateVisibility) {
-        descriptor.show = visible;
-      }
-    }
-    return (
-      end -
-      start +
-      (updateVisibility ? this.pointDescriptors.billboards.length : 0)
-    );
+    return count;
   }
 }
 
@@ -331,6 +357,38 @@ function createSymbolBackgroundPadding(value, metadata, zoom) {
   return new Cartesian2(uniform, uniform);
 }
 
+function evaluateSymbolValue(fields, field, metadata, zoom) {
+  const value = evaluateSymbolStyleValue(fields?.[field], metadata, zoom);
+  return isValidSymbolValue(field, value) ? value : undefined;
+}
+
+function createDistanceOptions(paint, prefix, metadata, zoom) {
+  const options = {};
+  for (const [suffix, key, Type] of [
+    [
+      "distance-display-condition",
+      "distanceDisplayCondition",
+      DistanceDisplayCondition,
+    ],
+    ["scale-by-distance", "scaleByDistance", NearFarScalar],
+    ["translucency-by-distance", "translucencyByDistance", NearFarScalar],
+    [
+      "pixel-offset-scale-by-distance",
+      "pixelOffsetScaleByDistance",
+      NearFarScalar,
+    ],
+    ["eye-offset", "eyeOffset", Cartesian3],
+  ]) {
+    const tuple = evaluateSymbolValue(paint, prefix + suffix, metadata, zoom);
+    options[key] = tuple
+      ? new Type(...tuple)
+      : key === "eyeOffset"
+        ? Cartesian3.ZERO
+        : undefined;
+  }
+  return options;
+}
+
 function createBillboardOptions(
   scene,
   position,
@@ -351,9 +409,36 @@ function createBillboardOptions(
     return undefined;
   }
 
+  const paint = styleRule.paint;
+  const color = VectorTileBucketUtils.parseCesiumColor(
+    evaluateSymbolValue(paint, "icon-color", metadata, zoom),
+    "#ffffff",
+  );
+  color.alpha *=
+    evaluateSymbolValue(paint, "icon-opacity", metadata, zoom) ?? 1;
+  const layout = styleRule.layout;
+  const degrees = evaluateSymbolValue(layout, "icon-rotate", metadata, zoom);
+  const rotation = defined(degrees)
+    ? degrees * (-Math.PI / 180)
+    : (evaluateSymbolValue(layout, "icon-rotation", metadata, zoom) ?? 0);
+  const axis = evaluateSymbolValue(layout, "icon-aligned-axis", metadata, zoom);
+  const region = evaluateSymbolValue(
+    layout,
+    "icon-image-sub-region",
+    metadata,
+    zoom,
+  );
   return {
     position,
     image,
+    color,
+    ...createDistanceOptions(paint, "icon-", metadata, zoom),
+    rotation,
+    alignedAxis: axis ? new Cartesian3(...axis) : Cartesian3.ZERO,
+    sizeInMeters:
+      evaluateSymbolValue(layout, "icon-size-in-meters", metadata, zoom) ??
+      false,
+    imageSubRegion: region ? new BoundingRectangle(...region) : undefined,
     heightReference: getSymbolHeightReference(scene, styleRule),
     disableDepthTestDistance: getSymbolDisableDepthTestDistance(styleRule),
     scale: VectorTileBucketUtils.evaluateFiniteStyleNumber(
@@ -436,26 +521,56 @@ function createLabelOptions(
     "center",
   );
 
+  const paint = styleRule.paint;
+  const opacity =
+    evaluateSymbolValue(paint, "text-opacity", metadata, zoom) ?? 1;
+  const textStyle = evaluateSymbolValue(paint, "text-style", metadata, zoom);
+  const hasBackgroundColor =
+    defined(backgroundColorValue) && backgroundColorValue !== "";
+  const showBackground =
+    evaluateSymbolValue(paint, "text-show-background", metadata, zoom) ??
+    hasBackgroundColor;
+  const backgroundColor =
+    showBackground && !hasBackgroundColor
+      ? new Color(0.165, 0.165, 0.165, 0.8)
+      : VectorTileBucketUtils.parseCesiumColor(
+          backgroundColorValue,
+          "#00000000",
+        );
+  const fillColor = VectorTileBucketUtils.evaluateColorStyleValue(
+    paint?.["text-color"],
+    metadata,
+    zoom,
+    "#ffffffff",
+    { config },
+  );
+  const outlineColor = VectorTileBucketUtils.evaluateColorStyleValue(
+    paint?.["text-halo-color"],
+    metadata,
+    zoom,
+    "#000000ff",
+    { config },
+  );
+  backgroundColor.alpha *= opacity;
+  fillColor.alpha *= opacity;
+  outlineColor.alpha *= opacity;
   return {
     position,
     text: String(textValue),
     font: createLabelFont(styleRule, metadata, zoom, textSize),
-    fillColor: VectorTileBucketUtils.evaluateColorStyleValue(
-      styleRule.paint?.["text-color"],
-      metadata,
-      zoom,
-      "#ffffffff",
-      { config },
-    ),
-    outlineColor: VectorTileBucketUtils.evaluateColorStyleValue(
-      styleRule.paint?.["text-halo-color"],
-      metadata,
-      zoom,
-      "#000000ff",
-      { config },
-    ),
+    ...createDistanceOptions(paint, "text-", metadata, zoom),
+    scale:
+      evaluateSymbolValue(styleRule.layout, "text-scale", metadata, zoom) ?? 1,
+    fillColor,
+    outlineColor,
+    backgroundColor,
+    showBackground,
     outlineWidth,
-    style: outlineWidth > 0 ? LabelStyle.FILL_AND_OUTLINE : LabelStyle.FILL,
+    style: textStyle
+      ? LabelStyle[textStyle.toUpperCase().replaceAll("-", "_")]
+      : outlineWidth > 0
+        ? LabelStyle.FILL_AND_OUTLINE
+        : LabelStyle.FILL,
     heightReference: getSymbolHeightReference(scene, styleRule),
     disableDepthTestDistance: getSymbolDisableDepthTestDistance(styleRule),
     pixelOffset: createSymbolPixelOffset(
@@ -463,14 +578,8 @@ function createLabelOptions(
       metadata,
       zoom,
     ),
-    showBackground:
-      defined(backgroundColorValue) && backgroundColorValue !== "",
-    backgroundColor: VectorTileBucketUtils.parseCesiumColor(
-      backgroundColorValue,
-      "#00000000",
-    ),
     backgroundPadding: createSymbolBackgroundPadding(
-      styleRule.paint?.["text-background-padding"],
+      styleRule.layout?.["text-background-padding"],
       metadata,
       zoom,
     ),
