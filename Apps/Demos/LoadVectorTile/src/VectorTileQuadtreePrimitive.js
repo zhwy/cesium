@@ -284,6 +284,8 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
     const startTime = this._diagnostics?.startTimer();
     const tilesToRender = this._tilesToRender;
     const isRenderPass = frameState.passes.render === true;
+    // 覆盖选择与提交共享本轮高程。独立拾取即使帧号相同也重新采样。
+    const terrainSamples = [];
     let configBudget;
 
     if (isRenderPass) {
@@ -410,7 +412,11 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
       for (const [layer, entry] of layerEntries) {
         const state = this._getOrCreateLayerState(layer);
         const { candidates, regions } = entry;
-        const frameStyleZoom = getLayerFrameStyleZoom(layer, frameState);
+        const frameStyleZoom = getLayerFrameStyleZoom(
+          layer,
+          frameState,
+          terrainSamples,
+        );
         state.frameStyleZoom = frameStyleZoom;
 
         const selected =
@@ -520,7 +526,11 @@ class VectorTileQuadtreePrimitive extends QuadtreePrimitive {
       if (!layer._show || state.committedRenderSet.size === 0) {
         continue;
       }
-      const frameStyleZoom = getLayerFrameStyleZoom(layer, frameState);
+      const frameStyleZoom = getLayerFrameStyleZoom(
+        layer,
+        frameState,
+        terrainSamples,
+      );
       state.frameStyleZoom = frameStyleZoom;
       this._syncLayerPointCollections(layer, state, frameStyleZoom);
       const sharedPrimitives =
@@ -629,8 +639,8 @@ function warmUpPrimitive(primitive, frameState) {
   frameState.commandList.length = commandListLength;
 }
 
-function getLayerFrameStyleZoom(layer, frameState) {
-  const frameStyleZoom = layer.getFrameStyleZoom?.(frameState);
+function getLayerFrameStyleZoom(layer, frameState, terrainSamples) {
+  const frameStyleZoom = layer.getFrameStyleZoom?.(frameState, terrainSamples);
   return Number.isFinite(frameStyleZoom) ? frameStyleZoom : undefined;
 }
 

@@ -162,6 +162,7 @@ class VectorTileStyleUtils {
    * @param {object} [options]
    * @param {number} [options.tileSize=512] 地图库风格使用的瓦片宽度。
    * @param {object} [options.scene] Cesium 场景，用于查询地形高度。
+   * @param {object[]} [options.terrainSamples] 仅在同一次 renderTiles 内共享的高程记录。
    * @returns {number}
    */
   static computeCameraVectorTileStyleZoom(frameState, options = {}) {
@@ -171,12 +172,12 @@ class VectorTileStyleUtils {
       return 0;
     }
 
-    const height = getCameraHeightAboveGround(cartographic, options);
     const viewportHeight = getViewportHeight(frameState);
     const metersPerPixel = getMetersPerPixel(
       camera.frustum,
-      height,
+      cartographic,
       viewportHeight,
+      options,
     );
     if (!Number.isFinite(metersPerPixel) || metersPerPixel <= 0) {
       return 0;
@@ -468,14 +469,23 @@ function collectChangedPaths(previousValue, nextValue, path = "") {
 
 function getCameraHeightAboveGround(cartographic, options) {
   const ellipsoidHeight = Number(cartographic.height);
-  let terrainHeight = 0.0;
   const globe = options.scene?.globe ?? options.globe;
-  if (globe?.getHeight) {
-    const height = globe.getHeight(cartographic);
-    if (Number.isFinite(height)) {
-      terrainHeight = height;
+  const { longitude, latitude } = cartographic;
+  const samples = options.terrainSamples;
+  if (samples) {
+    for (const sample of samples) {
+      if (
+        sample.globe === globe &&
+        sample.longitude === longitude &&
+        sample.latitude === latitude
+      ) {
+        return Math.max(1.0, ellipsoidHeight - sample.terrainHeight);
+      }
     }
   }
+  const height = globe?.getHeight?.(cartographic);
+  const terrainHeight = Number.isFinite(height) ? height : 0;
+  samples?.push({ globe, longitude, latitude, terrainHeight });
   return Math.max(1.0, ellipsoidHeight - terrainHeight);
 }
 
@@ -489,8 +499,9 @@ function getViewportHeight(frameState) {
   return Math.max(1, height);
 }
 
-function getMetersPerPixel(frustum, height, viewportHeight) {
+function getMetersPerPixel(frustum, cartographic, viewportHeight, options) {
   if (Number.isFinite(frustum?.fovy)) {
+    const height = getCameraHeightAboveGround(cartographic, options);
     return (2.0 * height * Math.tan(frustum.fovy * 0.5)) / viewportHeight;
   }
 

@@ -259,7 +259,8 @@
           "rbush": "https://cdn.jsdelivr.net/npm/rbush/+esm",
           "@zip.js/zip.js/lib/zip-core.js": "https://cdn.jsdelivr.net/npm/@zip.js/zip.js/lib/zip-core.js/+esm",
           "topojson-client": "https://cdn.jsdelivr.net/npm/topojson-client/+esm",
-          "autolinker": "https://cdn.jsdelivr.net/npm/autolinker/+esm"
+          "autolinker": "https://cdn.jsdelivr.net/npm/autolinker/+esm",
+          "pako/browser/inflate": "../../../node_modules/pako/dist/browser/pako_inflate.esm.min.mjs"
         }
       }
     </script>
@@ -284,6 +285,7 @@
       scene3DOnly: true,
       useBrowserRecommendedResolution: false,
       // terrainProvider: await Cesium.createWorldTerrainAsync(),
+      terrainProvider: new Cesium.TiandituTerrainProvider({token: '479045451acc52ebaaccf0b7892201dd'})
     });
     viewer.scene.debugShowFramesPerSecond = true;
     viewer.imageryLayers.removeAll();

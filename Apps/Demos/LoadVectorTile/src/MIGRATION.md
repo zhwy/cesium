@@ -192,3 +192,22 @@ git ls-files --others --exclude-standard -- packages/engine/Source/
 4. 源码回退时成组撤回本节引擎和图层改动。恢复两个渲染器到第 5 节的 `Splitter` 接入，恢复六个修改的图层文件，撤回三个新引擎模块及 `VectorTileAppearance.js`，再以目标构建重新生成产物。复查原有 Buffer 分屏、图标、实际贴地及 Worker 请求。
 
 在源仓库按目标目录映射 52 个运行时模块并演练其中 7 个变更文件的导入替换，Worker 入口按第 3 节映射。迁移前进与成组回退后的模块图均通过 esbuild 打包，回退源码恢复了两个 Buffer 渲染器的旧 `Splitter` 调用。外部 PBF 依赖以目标提供的包处理。源构建和源 Worker 构建均通过。当前环境无法访问目标仓库，bdh-cesium 的实际合并、构建和 MVT 浏览器验收待在目标环境执行。
+
+## 7. 引擎变更核对与 symbol 增量
+
+先比对两边的 Git 状态和提交，再对同路径文件逐一比较。引擎文件使用分屏功能合入前的版本作为基线。
+VectorTile 使用上次同步时的 Demo 源码作为基线，先按第 2、3 节统一 import 和 Worker 入口，再检查目标的额外差异。
+如果目标有更新的实现或未提交改动，列出涉及文件、提交或改动内容，等确认后再修改这些文件。
+更新较晚的合并提交也应检查实际文件内容。
+
+本次将源端 `7cf65c986f` 同步至目标 `e7f0d3f1c0`。以 `81bf632531` 核对引擎增量，
+第 5、6 节共涉及 4 个已存在的引擎文件和 3 个新增模块。目标的 4 个旧文件均与基线一致。
+以 `3d8f7b7278` 核对上次 VectorTile 同步，新增 4 个运行时文件、更新 16 个，最后共 53 个。
+继续使用目标原有的 Worker 入口。测试、Demo 页面与性能基准留在源仓库。
+
+- 先迁移第 5、6 节列出的引擎运行时代码，再迁移 VectorTile 的最新增量。包含 `destroyVectorTileObject.js`、
+  `VectorTileAppearance.js`、`VectorTileSplitter.js` 和 `VectorTileSymbolPaint.js`。
+- `VectorTileSymbolPaint.js` 使用 `@cesium/core` 的 `Color`。保留原来的具名导出并补充默认导出，
+  供目标仓库的引擎入口生成器使用。
+- 用目标构建产物加载含点、线、面的本地 MVT。检查普通与 Buffer 线面裁剪、packed 线裁剪、
+  `splitDirection: "none"` 恢复显示、标签文字热更新和贴地线面生成地形矢量数据。

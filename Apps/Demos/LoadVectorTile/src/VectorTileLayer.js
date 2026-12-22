@@ -637,10 +637,11 @@ class VectorTileLayer {
     return true;
   }
 
-  getFrameStyleZoom(frameState) {
+  getFrameStyleZoom(frameState, terrainSamples) {
     return VectorTileStyleUtils.computeCameraVectorTileStyleZoom(frameState, {
       ...this._option,
       scene: this._scene,
+      terrainSamples,
     });
   }
 
