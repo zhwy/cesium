@@ -211,3 +211,14 @@ VectorTile 使用上次同步时的 Demo 源码作为基线，先按第 2、3 �
   供目标仓库的引擎入口生成器使用。
 - 用目标构建产物加载含点、线、面的本地 MVT。检查普通与 Buffer 线面裁剪、packed 线裁剪、
   `splitDirection: "none"` 恢复显示、标签文字热更新和贴地线面生成地形矢量数据。
+
+## 8. 样式缩放高程采样增量
+
+在目标 `e7f0d3f1c0` 的现有暂存改动基础上，将源端从 `7cf65c986f` 到 `a2aecb1721` 的增量应用到
+`VectorTileLayer.js`、`VectorTileQuadtreePrimitive.js` 和 `VectorTileStyleUtils.js`。同一次瓦片提交共享
+地形高程采样，正交投影不再查询地形；独立拾取重新采样。迁移期间目标 HEAD 由其他操作更新至
+`cd4cc6a9d2`，原暂存改动已纳入提交；本次增量未暂存。
+
+2026-12-22 核对源和目标运行时清单均为 53 个文件；目标 `npm run build`、VectorTile 和 Worker 的 ESLint、
+`git diff --check` 通过。两个构建目录均生成解码 Worker，CommonJS 引擎入口可导出
+`VectorTileLayerManager`。本次未执行浏览器及本地 MVT 验收。

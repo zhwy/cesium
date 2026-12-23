@@ -285,7 +285,7 @@
       scene3DOnly: true,
       useBrowserRecommendedResolution: false,
       // terrainProvider: await Cesium.createWorldTerrainAsync(),
-      terrainProvider: new Cesium.TiandituTerrainProvider({token: '479045451acc52ebaaccf0b7892201dd'})
+      terrainProvider: new Cesium.TiandituTerrainProvider({ token: '479045451acc52ebaaccf0b7892201dd' })
     });
     viewer.scene.debugShowFramesPerSecond = true;
     viewer.imageryLayers.removeAll();
@@ -558,7 +558,7 @@
             type: "vector",
             cacheBytes: 16 * 1024 * 1024,
             url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/res_parent_plot/{z}/{x}/{y}.pbf",
-            minimumLevel: 11,
+            minimumLevel: 12,
             maximumLevel: 15,
             allowPicking: allowPicking,
             renderBackend: backend,
@@ -570,7 +570,7 @@
             type: "vector",
             cacheBytes: 16 * 1024 * 1024,
             url: "http://10.7.10.105:31879/geoservice-rvt-api/maps/res_parent_plot_label/{z}/{x}/{y}.pbf",
-            minimumLevel: 11,
+            minimumLevel: 14,
             maximumLevel: 15,
             allowPicking: allowPicking,
             renderBackend: backend,
@@ -753,7 +753,7 @@
             sourceLayer: "res_parent_plot_label",
             minzoom: 14,
             terrain: {
-              clampToGround: false,
+              clampToGround: true,
             },
             layout: {
               "text-field": ["get", "plot_no"],
@@ -773,6 +773,7 @@
               ],
               "text-halo-color": "#000000",
               "text-halo-width": 3,
+              "text-distance-display-condition": [0, 5000]
             },
             filter: [
               "all",
